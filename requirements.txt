@@ -1,0 +1,11 @@
+mujoco>=3.2
+numpy
+pyyaml
+# gymnasium 1.3+ fails to import on Python 3.10.7 (typing.Generic error)
+gymnasium>=1.0,<1.3
+stable-baselines3>=2.3
+tqdm
+rich
+tensorboard
+pyserial
+pytest

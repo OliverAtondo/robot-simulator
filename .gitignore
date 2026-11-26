@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# training runs
+runs/
+
+# SolidWorks temp files
+~$*

@@ -1,0 +1,73 @@
+<!--
+  Sorting scene: red and green cubes + two trays.
+  Includes the arm (arm_cad.xml). scripts/pick_and_place.py rearranges the cubes and trays
+  inside the reachable area according to the calibration in config/servo_calibration.yaml.
+
+  The current claw is rigid (a poker), so grasping is simulated as a magnet/suction cup:
+  a weld constraint between the claw and the cube (grab_*) toggled from code.
+-->
+<mujoco model="arm6dof_pick_place">
+  <include file="arm_cad.xml"/>
+
+  <asset>
+    <material name="red" rgba="0.9 0.12 0.12 1"/>
+    <material name="green" rgba="0.1 0.75 0.2 1"/>
+    <material name="tray_red" rgba="0.95 0.55 0.55 1"/>
+    <material name="tray_green" rgba="0.55 0.9 0.6 1"/>
+  </asset>
+
+  <default>
+    <default class="cube">
+      <geom type="box" size="0.011 0.011 0.011" mass="0.01" contype="1" conaffinity="1"
+            friction="1 0.01 0.001"/>
+    </default>
+    <default class="tray">
+      <geom type="box" contype="1" conaffinity="1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- Trays (9 x 9 cm, 2.5 cm walls). They are mocap bodies: the script places them. -->
+    <body name="tray_red" mocap="true" pos="0.03 0.2 0">
+      <geom class="tray" material="tray_red" size="0.045 0.045 0.002" pos="0 0 0.002"/>
+      <geom class="tray" material="tray_red" size="0.045 0.003 0.0125" pos="0 0.042 0.0125"/>
+      <geom class="tray" material="tray_red" size="0.045 0.003 0.0125" pos="0 -0.042 0.0125"/>
+      <geom class="tray" material="tray_red" size="0.003 0.045 0.0125" pos="0.042 0 0.0125"/>
+      <geom class="tray" material="tray_red" size="0.003 0.045 0.0125" pos="-0.042 0 0.0125"/>
+    </body>
+    <body name="tray_green" mocap="true" pos="0.03 -0.2 0">
+      <geom class="tray" material="tray_green" size="0.045 0.045 0.002" pos="0 0 0.002"/>
+      <geom class="tray" material="tray_green" size="0.045 0.003 0.0125" pos="0 0.042 0.0125"/>
+      <geom class="tray" material="tray_green" size="0.045 0.003 0.0125" pos="0 -0.042 0.0125"/>
+      <geom class="tray" material="tray_green" size="0.003 0.045 0.0125" pos="0.042 0 0.0125"/>
+      <geom class="tray" material="tray_green" size="0.003 0.045 0.0125" pos="-0.042 0 0.0125"/>
+    </body>
+
+    <!-- 2.2 cm cubes -->
+    <body name="cube_red_0" pos="0.18 0.05 0.011"><freejoint/><geom class="cube" material="red"/></body>
+    <body name="cube_red_1" pos="0.22 -0.02 0.011"><freejoint/><geom class="cube" material="red"/></body>
+    <body name="cube_red_2" pos="0.16 -0.08 0.011"><freejoint/><geom class="cube" material="red"/></body>
+    <body name="cube_green_0" pos="0.2 0.1 0.011"><freejoint/><geom class="cube" material="green"/></body>
+    <body name="cube_green_1" pos="0.17 0.0 0.011"><freejoint/><geom class="cube" material="green"/></body>
+    <body name="cube_green_2" pos="0.21 -0.1 0.011"><freejoint/><geom class="cube" material="green"/></body>
+  </worldbody>
+
+  <!-- The tool does not "push" the cubes: it picks them up like a magnet -->
+  <contact>
+    <exclude body1="claw" body2="cube_red_0"/>
+    <exclude body1="claw" body2="cube_red_1"/>
+    <exclude body1="claw" body2="cube_red_2"/>
+    <exclude body1="claw" body2="cube_green_0"/>
+    <exclude body1="claw" body2="cube_green_1"/>
+    <exclude body1="claw" body2="cube_green_2"/>
+  </contact>
+
+  <equality>
+    <weld name="grab_cube_red_0" body1="claw" body2="cube_red_0" active="false"/>
+    <weld name="grab_cube_red_1" body1="claw" body2="cube_red_1" active="false"/>
+    <weld name="grab_cube_red_2" body1="claw" body2="cube_red_2" active="false"/>
+    <weld name="grab_cube_green_0" body1="claw" body2="cube_green_0" active="false"/>
+    <weld name="grab_cube_green_1" body1="claw" body2="cube_green_1" active="false"/>
+    <weld name="grab_cube_green_2" body1="claw" body2="cube_green_2" active="false"/>
+  </equality>
+</mujoco>

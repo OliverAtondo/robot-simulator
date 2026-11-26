@@ -1,0 +1,110 @@
+# =============================================================================
+# CAD → MuJoCo configuration for the 6-DOF arm (STL route, tools/build_mjcf.py)
+# Reads:    cad/stl_raw/*.stl  (exported from Fusion, "one file per body")
+# Writes:   models/arm_cad.xml + models/meshes/cad/*.stl
+# Run:      python tools/build_mjcf.py --preview
+#
+# ALL positions/axes are in FUSION'S FRAME AND UNITS (what you see with
+# Inspect > Measure). The script converts to meters and Z-up.
+# Detailed steps: docs/fusion_to_mujoco.md
+#
+# Note: if you exported an MJCF with a Fusion add-in (models/Arm.xml), use
+# tools/adapt_fusion_mjcf.py instead; this file is not needed then.
+# =============================================================================
+
+model_name: arm6dof_cad
+units: mm              # units of the exported STL: mm | cm | m | in
+up_axis: y             # Fusion/SolidWorks: usually "y". If you use Z-up in Fusion: "z"
+stl_dir: cad/stl_raw
+output: models/arm_cad.xml
+
+simplify_voxel: 0.4    # mesh simplification, in CAD units (0 = disabled)
+place_on_floor: true   # moves everything so the base touches the floor
+center_on_joint: base_yaw   # puts the base axis at x = y = 0
+default_density: 1500  # kg/m³ if a link has no 'mass'
+unassigned: warn       # STLs without a pattern: warn (ignore) | error | <link name>
+
+# Colors by file-name pattern (first match wins)
+colors:
+  "*servo*": [0.1, 0.3, 0.8, 1]
+  "*ds-339*": [0.1, 0.3, 0.8, 1]
+  "*cylinder*": [0.7, 0.7, 0.72, 1]
+  "*disk*": [0.7, 0.7, 0.72, 1]
+  "*flange*": [0.7, 0.7, 0.72, 1]
+
+# Servo modeled as position control (just like the real servo)
+servo:
+  kp: 50          # N·m/rad (real servos are very stiff)
+  kv: 1.0
+  forcerange: 2.0 # N·m  (DS3218 ≈ 20 kg·cm ≈ 2 N·m)
+  damping: 0.08
+  armature: 0.002
+
+# -----------------------------------------------------------------------------
+# Links, in order (a parent always comes before its child).
+#   meshes: patterns like "*Base*" matched against the STL FILE NAME (case
+#           insensitive). Use `python tools/inspect_stl.py` to see the names.
+#           If there are several copies of a part (e.g. the same servo 5 times), use
+#           each file's exact name, e.g. "*DS-339MG*(3)*".
+#   joint.pos:  center of the servo shaft (horn center) in Fusion coordinates.
+#   joint.axis: direction of the axis in Fusion coordinates, e.g. [0, 1, 0].
+#   range:      degrees, measured FROM THE POSE THE ASSEMBLY IS IN.
+#   mass:       kg (weigh the real part if you can; otherwise density is used).
+# TODO: replace the `null`s and the patterns with your data.
+# -----------------------------------------------------------------------------
+links:
+  - name: base
+    parent: world
+    meshes: ["*Base*", "*base support*", "*support*"]
+    mass: 0.35
+
+  - name: turntable          # rotates with the base servo
+    parent: base
+    meshes: ["*Disk*", "*Angle bracket*"]
+    mass: 0.10
+    joint: {name: base_yaw, pos: null, axis: null, range: [-90, 90]}
+
+  - name: upper_arm          # shoulder → elbow
+    parent: turntable
+    meshes: ["*mid link servo bracket*", "*link1*"]
+    mass: 0.12
+    joint: {name: shoulder, pos: null, axis: null, range: [-90, 90]}
+
+  - name: forearm            # elbow → wrist
+    parent: upper_arm
+    meshes: ["*cylinder*", "*mid link.*", "*intermidiate servo holder*"]
+    mass: 0.12
+    joint: {name: elbow, pos: null, axis: null, range: [-90, 90]}
+
+  - name: wrist              # wrist pitch
+    parent: forearm
+    meshes: ["*top link servo bracket*", "*Flange*"]
+    mass: 0.08
+    joint: {name: wrist_pitch, pos: null, axis: null, range: [-90, 90]}
+
+  - name: hand               # wrist roll + gripper base + gripper servo
+    parent: wrist
+    meshes: ["*gripper_new_base*", "*holder*"]
+    mass: 0.10
+    joint: {name: wrist_roll, pos: null, axis: null, range: [-90, 90]}
+
+  # Gripper: each finger rotates about its gear pivot; the right one mirrors the
+  # left one (see 'equalities'). Approximation of the real four-bar mechanism.
+  - name: finger_left
+    parent: hand
+    meshes: ["*gear_link*", "*gear link holder*"]
+    mass: 0.015
+    joint: {name: finger_left, pos: null, axis: null, range: [0, 40], actuator: gripper,
+            kp: 2, forcerange: 1.0}
+
+  - name: finger_right
+    parent: hand
+    meshes: ["*gear link smal hole*"]
+    mass: 0.015
+    joint: {name: finger_right, pos: null, axis: null, range: [0, 40], actuated: false}
+
+equalities:
+  - {joint1: finger_right, joint2: finger_left, ratio: 1}   # use -1 if it turns the wrong way
+
+# Gripper tip (between the fingers), in Fusion coordinates
+tcp: {link: hand, pos: null}

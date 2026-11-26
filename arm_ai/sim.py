@@ -1,0 +1,186 @@
+"""Thin wrapper over MuJoCo with what RL, IK and the hardware bridge need."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import mujoco
+import numpy as np
+
+from arm_ai.paths import default_model_path
+
+# Arm joints (excluding the gripper). Actuators share the same names.
+ARM_JOINTS = ("base_yaw", "shoulder", "elbow", "wrist_pitch", "wrist_roll")
+GRIPPER_ACTUATOR = "gripper"
+TCP_SITE = "tcp"
+TARGET_BODY = "target"
+
+
+class ArmSim:
+    def __init__(self, model_path: str | Path | None = None, calibration: bool | str | Path = True):
+        """calibration: True = take joint limits from config/servo_calibration.yaml,
+        False = keep the limits in the XML, or a path to another calibration file."""
+        self.model_path = Path(model_path) if model_path else default_model_path()
+        self.model = mujoco.MjModel.from_xml_path(str(self.model_path))
+        self.data = mujoco.MjData(self.model)
+        m = self.model
+
+        self.arm_act = np.array([m.actuator(n).id for n in ARM_JOINTS])
+        self.arm_jnt = np.array([m.joint(n).id for n in ARM_JOINTS])
+        self.arm_qadr = m.jnt_qposadr[self.arm_jnt]
+        self.arm_dadr = m.jnt_dofadr[self.arm_jnt]
+        if calibration:
+            self.apply_calibration(None if calibration is True else calibration)
+        self.ctrl_low = m.actuator_ctrlrange[self.arm_act, 0].copy()
+        self.ctrl_high = m.actuator_ctrlrange[self.arm_act, 1].copy()
+
+        gid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR, GRIPPER_ACTUATOR)
+        self.gripper_act = gid if gid >= 0 else None
+
+        self.tcp_id = m.site(TCP_SITE).id
+        self.tool_body = m.site_bodyid[self.tcp_id]
+        # Tool direction in the last link's frame: from the roll axis towards the TCP
+        roll = m.joint("wrist_roll").id
+        v = m.site_pos[self.tcp_id] - m.jnt_pos[roll]
+        self.tool_axis_local = v / np.linalg.norm(v)
+
+        bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, TARGET_BODY)
+        self.target_mocap = m.body_mocapid[bid] if bid >= 0 else -1
+
+        self._scratch = mujoco.MjData(m)  # for FK without touching the real state
+        self.reset()
+
+    def apply_calibration(self, path=None) -> None:
+        """Joint limits = range of the calibrated real servo."""
+        from arm_ai.calibration import CALIBRATION_FILE, load_calibration, sim_range_rad
+
+        if path is None and not CALIBRATION_FILE.exists():
+            return
+        cal = load_calibration(path)
+        for name, j, a in zip(ARM_JOINTS, self.arm_jnt, self.arm_act):
+            if name in cal.get("joints", {}):
+                lo, hi = sim_range_rad(cal["joints"][name])
+                self.model.jnt_range[j] = (lo, hi)
+                self.model.jnt_limited[j] = 1
+                self.model.actuator_ctrlrange[a] = (lo, hi)
+
+    # ------------------------------------------------------------------ state
+    @property
+    def n_arm(self) -> int:
+        return len(ARM_JOINTS)
+
+    @property
+    def dt(self) -> float:
+        return self.model.opt.timestep
+
+    def reset(self, q: np.ndarray | None = None) -> None:
+        mujoco.mj_resetData(self.model, self.data)
+        if q is None:  # zero pose, clipped to the calibrated limits
+            q = np.clip(np.zeros(self.n_arm), self.model.jnt_range[self.arm_jnt, 0],
+                        self.model.jnt_range[self.arm_jnt, 1])
+        self.data.qpos[self.arm_qadr] = q
+        self.data.ctrl[self.arm_act] = q
+        mujoco.mj_forward(self.model, self.data)
+
+    def q(self) -> np.ndarray:
+        return self.data.qpos[self.arm_qadr].copy()
+
+    def qd(self) -> np.ndarray:
+        return self.data.qvel[self.arm_dadr].copy()
+
+    def arm_ctrl(self) -> np.ndarray:
+        return self.data.ctrl[self.arm_act].copy()
+
+    def tcp_pos(self) -> np.ndarray:
+        return self.data.site_xpos[self.tcp_id].copy()
+
+    def tool_dir(self) -> np.ndarray:
+        """Where the tool tip points (unit vector, world frame)."""
+        return self.data.xmat[self.tool_body].reshape(3, 3) @ self.tool_axis_local
+
+    # ------------------------------------------------------------------ control
+    def set_arm_targets(self, q_target: np.ndarray) -> np.ndarray:
+        q_target = np.clip(q_target, self.ctrl_low, self.ctrl_high)
+        self.data.ctrl[self.arm_act] = q_target
+        return q_target
+
+    def set_gripper(self, opening: float) -> None:
+        """opening in [0, 1]: 0 = closed, 1 = open."""
+        if self.gripper_act is None:
+            return
+        lo, hi = self.model.actuator_ctrlrange[self.gripper_act]
+        self.data.ctrl[self.gripper_act] = lo + np.clip(opening, 0, 1) * (hi - lo)
+
+    def step(self, n: int = 1) -> None:
+        mujoco.mj_step(self.model, self.data, nstep=n)
+
+    def set_target_marker(self, pos: np.ndarray) -> None:
+        if self.target_mocap >= 0:
+            self.data.mocap_pos[self.target_mocap] = pos
+
+    # ------------------------------------------------------------------ magnet-style grasp
+    def attach(self, weld_name: str) -> None:
+        """Activate a weld constraint (tool ↔ object) keeping the current relative pose.
+
+        Simulates a suction cup / magnet: the current claw is rigid (a poker) and cannot pinch.
+        """
+        m, d = self.model, self.data
+        eq = m.equality(weld_name).id
+        b1, b2 = m.eq_obj1id[eq], m.eq_obj2id[eq]
+        R1 = d.xmat[b1].reshape(3, 3)
+        relpos = R1.T @ (d.xpos[b2] - d.xpos[b1])
+        q1inv = np.zeros(4)
+        mujoco.mju_negQuat(q1inv, d.xquat[b1])
+        relquat = np.zeros(4)
+        mujoco.mju_mulQuat(relquat, q1inv, d.xquat[b2])
+        m.eq_data[eq, 0:3] = 0.0           # anchor at body2's origin
+        m.eq_data[eq, 3:6] = relpos        # pose of body2 in body1's frame
+        m.eq_data[eq, 6:10] = relquat
+        d.eq_active[eq] = 1
+
+    def detach(self, weld_name: str) -> None:
+        self.data.eq_active[self.model.equality(weld_name).id] = 0
+
+    # ------------------------------------------------------------------ kinematics
+    def _kin(self, q):
+        d = self._scratch
+        d.qpos[:] = self.data.qpos
+        if q is not None:
+            d.qpos[self.arm_qadr] = q
+        mujoco.mj_kinematics(self.model, d)
+        return d
+
+    def fk(self, q: np.ndarray) -> np.ndarray:
+        """TCP position for joint configuration q (without simulating)."""
+        return self._kin(q).site_xpos[self.tcp_id].copy()
+
+    def fk_tool_dir(self, q: np.ndarray) -> np.ndarray:
+        d = self._kin(q)
+        return d.xmat[self.tool_body].reshape(3, 3) @ self.tool_axis_local
+
+    def tcp_jacobian(self, q: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """TCP Jacobians (position, rotation) with respect to the arm joints."""
+        d = self._kin(q)
+        mujoco.mj_comPos(self.model, d)
+        jacp = np.zeros((3, self.model.nv))
+        jacr = np.zeros((3, self.model.nv))
+        mujoco.mj_jacSite(self.model, d, jacp, jacr, self.tcp_id)
+        return jacp[:, self.arm_dadr], jacr[:, self.arm_dadr]
+
+    def arm_floor_contacts(self) -> int:
+        """Number of contacts between the arm (excluding the base) and the floor."""
+        m, d = self.model, self.data
+        floor = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+        base = m.body(0).id
+        arm_bodies = {m.jnt_bodyid[j] for j in self.arm_jnt}
+        n = 0
+        for c in d.contact[: d.ncon]:
+            if floor in (c.geom1, c.geom2):
+                other = c.geom2 if c.geom1 == floor else c.geom1
+                b = m.geom_bodyid[other]
+                # walk up the tree until we know whether it belongs to the articulated arm
+                while b != base and b not in arm_bodies:
+                    b = m.body_parentid[b]
+                if b in arm_bodies:
+                    n += 1
+        return n
