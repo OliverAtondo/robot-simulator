@@ -9,3 +9,7 @@ runs/
 
 # SolidWorks temp files
 ~$*
+
+# YOLO: synthetic datasets and downloaded starting weights
+datasets/
+yolo*.pt

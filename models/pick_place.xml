@@ -27,6 +27,14 @@
   </default>
 
   <worldbody>
+    <!-- Overhead orthographic camera for the YOLO detector (arm_ai/vision.py).
+         Looks straight down; image up = +X (in front of the arm), image right = -Y.
+         With an orthographic projection, fovy is the visible height in meters (0.45 m along X;
+         0.6 m along Y with the default 640x480 image), so pixels
+         map linearly to floor coordinates. -->
+    <camera name="overhead" pos="0.13 0 0.9" xyaxes="0 -1 0 1 0 0"
+            projection="orthographic" fovy="0.45"/>
+
     <!-- Trays (9 x 9 cm, 2.5 cm walls). They are mocap bodies: the script places them. -->
     <body name="tray_red" mocap="true" pos="0.03 0.2 0">
       <geom class="tray" material="tray_red" size="0.045 0.045 0.002" pos="0 0 0.002"/>

@@ -162,3 +162,35 @@ def test_safety_checker_flags_self_collision():
     safety = SafetyChecker(sim)
     assert safety.is_safe(np.zeros(5))                          # straight arm
     assert not safety.is_safe(np.radians([0, 0, 130, 60, 0]))   # claw folded into the base
+
+
+# ---------------------------------------------------------------------- vision
+def test_overhead_camera_projection_and_oracle():
+    scene = MODELS_DIR / "pick_place.xml"
+    if not scene.exists():
+        pytest.skip("models/pick_place.xml not found")
+    from arm_ai.vision import OracleDetector, OverheadCamera
+
+    sim = ArmSim(scene)
+    cam = OverheadCamera(sim.model, sim.data)
+    p = np.array([0.2, -0.1, 0.0])
+    assert np.allclose(cam.pixel_to_world(cam.world_to_pixel(p)), p, atol=1e-9)
+
+    dets = OracleDetector(cam).detect()
+    cubes = [d for d in dets if d.is_cube]
+    assert len(cubes) == 6 and sum(not d.is_cube for d in dets) == 2
+    for d in cubes:  # every detection lands on a real cube of the same color
+        nearest = min((np.linalg.norm(sim.data.body(f"cube_{d.color}_{i}").xpos[:2] - d.xy)
+                       for i in range(3)))
+        assert nearest < 0.003
+
+
+def test_pick_and_place_with_camera():
+    scene = MODELS_DIR / "pick_place.xml"
+    if not scene.exists():
+        pytest.skip("models/pick_place.xml not found")
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    from pick_and_place import PickAndPlace
+
+    task = PickAndPlace(ArmSim(scene), seed=3, vision="oracle")
+    assert task.run_round() == len(task.cubes)

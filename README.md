@@ -20,6 +20,7 @@ arm_ai/
   ik.py                inverse kinematics (damped least squares, optional tool direction)
   safety.py            self-collision / floor / servo-torque checks for planning
   calibration.py       servo calibration → simulation joint limits
+  vision.py            overhead orthographic camera + YOLO / oracle detectors
   envs/reach_env.py    Gymnasium "reach a point" environment (ArmReach-v0)
   cad.py               STL read/write, mass & inertia, mesh simplification
   hardware.py          sends joint angles to the real arm over serial
@@ -27,11 +28,13 @@ tools/
   adapt_fusion_mjcf.py Fusion-exported MJCF → arm_cad.xml (route A)
   inspect_stl.py       lists exported STLs (to identify parts, route B)
   build_mjcf.py        STLs + YAML → MuJoCo MJCF (route B)
+  make_yolo_dataset.py synthetic, auto-labeled YOLO dataset from the overhead camera
 cad/                   route B inputs: robot_config.yaml + stl_raw/
 scripts/
   view_model.py        viewer (--sweep to check each joint)
   ik_demo.py           classic IK control
-  pick_and_place.py    cube sorting with IK + magnet grasp
+  pick_and_place.py    cube sorting with IK + magnet grasp (optionally driven by YOLO)
+  train_yolo.py        train the YOLO cube/tray detector
   train.py             train an RL policy
   evaluate.py          evaluate a policy (in simulation and/or on the real arm)
 hardware/arduino_servo_bridge/   Arduino + PCA9685 sketch
@@ -110,6 +113,37 @@ the cube, toggled on contact (`ArmSim.attach` / `ArmSim.detach`). The workspace 
 from the calibrated limits, so cubes and trays rearrange themselves within reach after
 calibrating. With the current calibration (tool tilted up to 35°) it picks cubes between
 ~9 and ~30 cm from the base, in front of it (+X).
+
+### Vision: overhead camera + YOLO
+
+The scene has an `overhead` camera ([models/pick_place.xml](models/pick_place.xml)) that
+looks straight down with an **orthographic** projection: no perspective, so a pixel maps
+linearly to floor coordinates (0.6 × 0.45 m in a 640 × 480 image, ~1 mm per pixel). A
+YOLO model finds the cubes and trays; the controller then decides on its own:
+
+1. take a picture and detect `red_cube`, `green_cube`, `red_tray`, `green_tray`;
+2. ignore cubes that are already inside a tray;
+3. pick the front-most remaining cube, at the (x, y) of its box center;
+4. drop it in the tray of the **color YOLO says it is**, at the tray position YOLO sees;
+5. repeat until no loose cubes are left (looking again from the straight-up pose in case
+   the arm was hiding one).
+
+```powershell
+python tools/make_yolo_dataset.py             # 800 + 200 synthetic images, auto-labeled
+python scripts/train_yolo.py                  # yolo11n, 30 epochs (CPU ok, GPU faster)
+python scripts/pick_and_place.py --vision yolo --weights runs/yolo/cubes/weights/best.pt
+python scripts/pick_and_place.py --vision oracle   # perfect detector, to test the pipeline
+```
+
+With `--vision`, a second window shows the camera image with the detections. In the
+MuJoCo viewer you can also switch to the camera: *Rendering → Camera → overhead*.
+
+The dataset is labeled automatically from MuJoCo's segmentation render (exact boxes, also
+when the arm partially hides an object). Each image randomizes the trays (sometimes
+swapped sides, so the model learns colors, not positions), the cubes, the arm pose, the
+lighting and the colors. **A model trained only on renders will not work well on a real
+camera**: for the real arm, add real photos (labeled e.g. with Roboflow or CVAT) to the
+dataset and fine-tune from these weights.
 
 **Safety** ([arm_ai/safety.py](arm_ai/safety.py)): the simulation does not detect the arm
 hitting itself, so the planner only accepts poses and paths that keep ≥ 5 mm between parts

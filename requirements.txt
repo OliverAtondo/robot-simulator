@@ -1,4 +1,5 @@
-mujoco>=3.2
+# the overhead camera uses projection="orthographic" (tested with mujoco 3.17)
+mujoco>=3.3
 numpy
 pyyaml
 # gymnasium 1.3+ fails to import on Python 3.10.7 (typing.Generic error)
@@ -8,4 +9,6 @@ tqdm
 rich
 tensorboard
 pyserial
+# YOLO detector for the overhead camera (also installs OpenCV and Pillow)
+ultralytics>=8.3
 pytest

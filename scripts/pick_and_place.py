@@ -41,7 +41,11 @@ SLOTS = 0.019 * np.array([[1, 1], [-1, -1], [1, -1], [-1, 1]])  # drop spots ins
 
 
 class PickAndPlace:
-    def __init__(self, sim: ArmSim, seed: int = 0, speed: float = 1.0, robot=None):
+    def __init__(self, sim: ArmSim, seed: int = 0, speed: float = 1.0, robot=None,
+                 vision: str | None = None, weights: str | None = None, conf: float = 0.5):
+        """vision: None = cube positions/colors from the simulator (ground truth),
+        "yolo" = from a YOLO model on the overhead camera, "oracle" = from the camera's
+        segmentation render (perfect detector, to test the pipeline)."""
         self.sim, self.speed, self.robot = sim, speed, robot
         self.rng = np.random.default_rng(seed)
         m = sim.model
@@ -55,6 +59,20 @@ class PickAndPlace:
         self.base_box = self._base_footprint()
         self.detours = 0  # moves that had to go through the straight pose
         self._workspace = self._compute_workspace()
+
+        self.camera = self.detector = self.on_detections = None
+        if vision:
+            from arm_ai.vision import OracleDetector, OverheadCamera, YoloDetector
+
+            self.camera = OverheadCamera(sim.model, sim.data)
+            if vision == "yolo":
+                if not weights:
+                    sys.exit("--vision yolo needs --weights (train one with scripts/train_yolo.py)")
+                self.detector = YoloDetector(self.camera, weights, conf=conf)
+            elif vision == "oracle":
+                self.detector = OracleDetector(self.camera)
+            else:
+                raise ValueError(f"unknown vision mode: {vision}")
 
     def _base_footprint(self, margin=0.015):
         """Rectangle (xmin, xmax, ymin, ymax) covered by the base on the floor, with margin."""
@@ -216,31 +234,52 @@ class PickAndPlace:
             self._tick(int(0.02 / self.sim.dt))
 
     # ------------------------------------------------------------------ task
-    def pick_and_place(self, cube: str) -> bool:
-        sim, d = self.sim, self.sim.data
-        color = cube.split("_")[1]
-        pos = d.body(cube).xpos.copy()
-        _, _, _, q_pick_seed, q_above_seed = self.plan[cube]
+    def _seeds_near(self, xy, max_dist=0.03):
+        """Pick/approach poses of the closest workspace sample (IK seeds), or None."""
+        dists = [np.linalg.norm(p[0] - xy) for p in self._workspace]
+        i = int(np.argmin(dists))
+        return None if dists[i] > max_dist else self._workspace[i][3:5]
 
-        q_above = self._ik_local(np.r_[pos[:2], PICK_Z + ABOVE], q_above_seed)
-        q_pick = self._ik_local(np.r_[pos[:2], pos[2] + CUBE_HALF + 0.003], q_pick_seed)
+    def _grab(self):
+        """Magnet: attach whichever cube is right under the tool (None if there is none)."""
+        tcp, d = self.sim.tcp_pos(), self.sim.data
+        dist = {c: np.linalg.norm(tcp - (d.body(c).xpos + [0, 0, CUBE_HALF])) for c in self.cubes}
+        cube = min(dist, key=dist.get)
+        if dist[cube] > 0.02:
+            return None
+        self.sim.attach(f"grab_{cube}")
+        return cube
+
+    def pick_and_place_at(self, xy, color, label="cube", z_top=2 * CUBE_HALF, seeds=None,
+                          tray_xy=None) -> str | None:
+        """Pick whatever is at (x, y) (top face at height z_top) and drop it into the tray
+        of `color`. Returns the name of the cube that was carried, or None."""
+        sim = self.sim
+        seeds = seeds if seeds is not None else self._seeds_near(xy)
+        if seeds is None:
+            print(f"  {label}: out of reach, skipping it")
+            return None
+        q_pick_seed, q_above_seed = seeds
+        q_above = self._ik_local(np.r_[xy, PICK_Z + ABOVE], q_above_seed)
+        q_pick = self._ik_local(np.r_[xy, z_top + 0.003], q_pick_seed)
         if q_above is None or q_pick is None:
-            print(f"  {cube}: out of reach, skipping it")
-            return False
+            print(f"  {label}: out of reach, skipping it")
+            return None
 
-        self.status = f"Picking {cube}"
+        self.status = f"Picking {label}"
         self.move(q_above, 1.2)
         self.move(q_pick, 0.6)
         self.wait(0.15)
-        if np.linalg.norm(sim.tcp_pos() - (d.body(cube).xpos + [0, 0, CUBE_HALF])) > 0.02:
-            print(f"  {cube}: could not reach the cube")
+        cube = self._grab()
+        if cube is None:
+            print(f"  {label}: nothing to grab there")
             self.move(q_above, 0.5)
-            return False
-        sim.attach(f"grab_{cube}")
+            return None
         self.move(q_above, 0.6)
 
         # each cube goes to a different spot in the tray (2x2 grid) so they do not stack
-        tray_xy, q_tray_seed = self.trays[color]
+        tray_xy_known, q_tray_seed = self.trays[color]
+        tray_xy = tray_xy_known if tray_xy is None else tray_xy
         slot = self.slots_used[color] % len(SLOTS)
         self.slots_used[color] += 1
         drop_xy = tray_xy + SLOTS[slot]
@@ -248,34 +287,98 @@ class PickAndPlace:
         if q_drop is None:
             q_drop = q_tray_seed
         q_high = self._ik_local(np.r_[drop_xy, DROP_Z + 0.04], q_drop)
-        self.status = f"Carrying {cube} to the {color} tray"
+        self.status = f"Carrying {label} to the {color} tray"
         self.move(q_high if q_high is not None else q_drop, 1.4)
         self.move(q_drop, 0.4)
         sim.detach(f"grab_{cube}")
         self.wait(0.4)
         self.move(q_high if q_high is not None else q_drop, 0.4)
-        return True
+        return cube
 
-    def in_correct_tray(self, cube):
+    def pick_and_place(self, cube: str) -> bool:
+        """Ground-truth mode: the cube's position and color come from the simulator."""
+        pos = self.sim.data.body(cube).xpos.copy()
         color = cube.split("_")[1]
-        p = self.sim.data.body(cube).xpos
-        return bool(np.all(np.abs(p[:2] - self.trays[color][0]) < TRAY_HALF) and p[2] < 0.08)
+        return self.pick_and_place_at(pos[:2], color, label=cube, z_top=pos[2] + CUBE_HALF,
+                                      seeds=self.plan[cube][3:5]) is not None
+
+    # ------------------------------------------------------------------ vision
+    def look(self):
+        """Take a picture with the overhead camera and run the detector."""
+        image = self.camera.render()
+        detections = self.detector.detect(image)
+        if self.on_detections is not None:
+            self.on_detections(image, detections)
+        return detections
+
+    def _tray_positions(self, detections):
+        """Tray centers seen by the camera (falls back to the known spot if not seen)."""
+        seen = {}
+        for det in detections:
+            if not det.is_cube and (det.color not in seen or det.conf > seen[det.color].conf):
+                seen[det.color] = det
+        return {c: (seen[c].xy if c in seen else self.trays[c][0]) for c in ("red", "green")}
+
+    def run_vision(self):
+        """Sort the cubes using only what the camera sees: the detector decides where the
+        cubes are, which color they are (= which tray) and where the trays are."""
+        failed = []          # spots where a pick failed, so they are not retried forever
+        looked_from_home = False
+        for _ in range(3 * len(self.cubes)):
+            self.status = "Looking..."
+            dets = self.look()
+            trays = self._tray_positions(dets)
+            todo = [d for d in dets if d.is_cube
+                    and all(np.any(np.abs(d.xy - t) > TRAY_HALF + 0.005) for t in trays.values())
+                    and all(np.linalg.norm(d.xy - f) > 0.02 for f in failed)]
+            if not todo:
+                if looked_from_home:
+                    break
+                # the arm may be hiding something: look again from the straight-up pose
+                self.move(self.home, 1.0)
+                looked_from_home = True
+                continue
+            looked_from_home = False
+            # front-most cube first so the arm does not sweep over the others
+            target = min(todo, key=lambda d: abs(self._polar(d.xy)[1]))
+            label = f"{target.label} ({target.conf:.2f})"
+            if self.pick_and_place_at(target.xy, target.color, label=label,
+                                      tray_xy=trays[target.color]) is None:
+                failed.append(target.xy)
 
     def run_round(self) -> int:
         self.randomize()
         self.slots_used = {"red": 0, "green": 0}
         self.status = "Ready"
         self.wait(0.8)
-        # front-most cubes first so the arm does not sweep over the others
-        order = sorted(self.cubes, key=lambda c: abs(self.plan[c][2]))
-        for c in order:
-            self.pick_and_place(c)
-        self.move(np.clip(np.zeros(5), self.sim.ctrl_low, self.sim.ctrl_high), 1.5)
+        if self.detector is not None:
+            self.run_vision()
+        else:
+            # front-most cubes first so the arm does not sweep over the others
+            order = sorted(self.cubes, key=lambda c: abs(self.plan[c][2]))
+            for c in order:
+                self.pick_and_place(c)
+        self.move(self.home, 1.5)
         ok = sum(self.in_correct_tray(c) for c in self.cubes)
         self.status = f"Sorted: {ok}/{len(self.cubes)}"
         print(self.status)
         self.wait(1.5)
         return ok
+
+    def in_correct_tray(self, cube):
+        color = cube.split("_")[1]
+        p = self.sim.data.body(cube).xpos
+        return bool(np.all(np.abs(p[:2] - self.trays[color][0]) < TRAY_HALF) and p[2] < 0.08)
+
+
+def show_detections(image, detections):
+    """Second window with what the overhead camera sees and what the detector found."""
+    import cv2
+
+    from arm_ai.vision import draw_detections
+
+    cv2.imshow("overhead camera (detections)", draw_detections(image, detections))
+    cv2.waitKey(1)
 
 
 def main():
@@ -286,6 +389,10 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--robot", default=None, help="serial port of the real arm, e.g. COM3")
     ap.add_argument("--headless", action="store_true", help="no window (for testing)")
+    ap.add_argument("--vision", choices=["yolo", "oracle"], default=None,
+                    help="find the cubes with the overhead camera instead of reading the simulator")
+    ap.add_argument("--weights", default=None, help="YOLO weights (.pt) for --vision yolo")
+    ap.add_argument("--conf", type=float, default=0.5, help="YOLO confidence threshold")
     args = ap.parse_args()
 
     sim = ArmSim(args.model)
@@ -294,7 +401,10 @@ def main():
         from arm_ai.hardware import ServoBridge
 
         robot = ServoBridge(args.robot)
-    task = PickAndPlace(sim, seed=args.seed, speed=args.speed, robot=robot)
+    task = PickAndPlace(sim, seed=args.seed, speed=args.speed, robot=robot,
+                        vision=args.vision, weights=args.weights, conf=args.conf)
+    if args.vision and not args.headless:
+        task.on_detections = show_detections
 
     rounds = 0
     try:
