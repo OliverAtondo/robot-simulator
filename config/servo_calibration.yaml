@@ -13,11 +13,16 @@
 #   3. min / max: real degrees the servo can reach WITHOUT hitting anything.
 #                 The simulation uses that same range: q_sim ∈ [(min-center)/dir, (max-center)/dir].
 #                 Example: center 90, min 90, max 180 → the joint only goes from 0° to +90°.
+#
+# MG996R: 0-180° travel, kept 5° away from each internal stop (min 5 / max 175). Same
+# limits as MIN_DEG / MAX_DEG in hardware/esp32_servo_bridge. If a link hits the frame
+# before that, narrow min/max further to what you measure.
 joints:
-  base_yaw:    {channel: 0, center: 90, direction: 1, min: 0, max: 180}
-  shoulder:    {channel: 1, center: 90, direction: 1, min: 0, max: 180}
-  elbow:       {channel: 2, center: 70, direction: 1, min: 0, max: 180}   # -70°..+110° (more reach near its feet)
-  wrist_pitch: {channel: 3, center: 70, direction: 1, min: 0, max: 180}   # -70°..+110°
-  wrist_roll:  {channel: 4, center: 90, direction: 1, min: 0, max: 180}
-gripper:       {channel: 5, closed: 40, open: 100}
+  # direction measured with hardware/servo_calibration (+ = more servo degrees):
+  base_yaw:    {channel: 0, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = left (sim +q = left too)
+  shoulder:    {channel: 1, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = back  (sim +q = forward)
+  elbow:       {channel: 2, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = up    (sim +q = forward/down)
+  wrist_pitch: {channel: 3, center: 70, direction: 1,  min: 5, max: 175}  # -65°..+105° + = down  (sim +q = forward/down)
+  wrist_roll:  {channel: 4, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = clockwise seen from above (sim +q = counter-clockwise)
+gripper:       {channel: 5, closed: 140, open: 80}   # + closes on this arm: closed > open. ESTIMATED, measure with F + / -
 baudrate: 115200

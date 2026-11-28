@@ -1,0 +1,83 @@
+<!--
+  Ball → plate scene: the arm (arm_cad.xml) + 3 white 5 cm spheres + 2 plates + a fixed
+  camera that plays the role of the iPhone on its tripod (in front of the arm, looking down).
+  Used by scripts/sort_balls.py and scripts/calibrate_reach.py in simulation. The scripts
+  move the plates (mocap) to the positions in config/pick_place.yaml and scatter the balls.
+
+  The claw in the model is rigid, so the grasp is simulated with a weld (grab_ball_*),
+  activated from code when the claw is around the ball.
+-->
+<mujoco model="arm6dof_ball_plates">
+  <include file="arm_cad.xml"/>
+
+  <visual>
+    <global offwidth="1280" offheight="720"/>
+  </visual>
+
+  <asset>
+    <material name="mat" rgba="0.12 0.16 0.22 1"/>
+    <material name="ball" rgba="0.97 0.97 0.97 1" specular="0.1"/>
+    <material name="plate" rgba="0.95 0.65 0.3 1"/>
+  </asset>
+
+  <default>
+    <default class="ball">
+      <geom type="sphere" size="0.025" mass="0.03" material="ball" condim="6"
+            friction="1 0.02 0.002" contype="1" conaffinity="1" solref="0.01 1"/>
+    </default>
+    <default class="plate">
+      <geom type="box" material="plate" contype="1" conaffinity="1"/>
+      <default class="rim">
+        <geom type="box"/>
+      </default>
+    </default>
+  </default>
+
+  <worldbody>
+    <!-- dark mat: a white ball needs contrast (do the same on the real table) -->
+    <geom name="mat" type="box" pos="0.15 0 -0.0009" size="0.35 0.4 0.001" material="mat"
+          contype="0" conaffinity="0"/>
+
+    <!-- "iPhone": in front of the arm, 0.75 m high, looking down (steep = less occlusion) -->
+    <camera name="task_cam" mode="fixed" pos="0.45 0 0.75" xyaxes="0 1 0 -0.924 0.000 0.382" fovy="60"/>
+
+    <body name="plate_left" mocap="true" pos="0.07 0.17 0">
+      <geom class="plate" type="cylinder" size="0.06 0.002" pos="0 0 0.002"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0580 0.0000 0.008" euler="0 0 0.0000"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0410 0.0410 0.008" euler="0 0 0.7854"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0000 0.0580 0.008" euler="0 0 1.5708"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0410 0.0410 0.008" euler="0 0 2.3562"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0580 0.0000 0.008" euler="0 0 3.1416"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0410 -0.0410 0.008" euler="0 0 3.9270"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0000 -0.0580 0.008" euler="0 0 4.7124"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0410 -0.0410 0.008" euler="0 0 5.4978"/>
+    </body>
+    <body name="plate_right" mocap="true" pos="0.07 -0.19 0">
+      <geom class="plate" type="cylinder" size="0.06 0.002" pos="0 0 0.002"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0580 0.0000 0.008" euler="0 0 0.0000"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0410 0.0410 0.008" euler="0 0 0.7854"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0000 0.0580 0.008" euler="0 0 1.5708"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0410 0.0410 0.008" euler="0 0 2.3562"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0580 0.0000 0.008" euler="0 0 3.1416"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0410 -0.0410 0.008" euler="0 0 3.9270"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="-0.0000 -0.0580 0.008" euler="0 0 4.7124"/>
+      <geom class="rim" size="0.003 0.0270 0.008" pos="0.0410 -0.0410 0.008" euler="0 0 5.4978"/>
+    </body>
+
+    <body name="ball_0" pos="0.18 0.05 0.025"><freejoint/><geom class="ball"/></body>
+    <body name="ball_1" pos="0.22 -0.04 0.025"><freejoint/><geom class="ball"/></body>
+    <body name="ball_2" pos="0.15 -0.08 0.025"><freejoint/><geom class="ball"/></body>
+  </worldbody>
+
+  <contact>
+    <exclude body1="claw" body2="ball_0"/>
+    <exclude body1="claw" body2="ball_1"/>
+    <exclude body1="claw" body2="ball_2"/>
+  </contact>
+
+  <equality>
+    <weld name="grab_ball_0" body1="claw" body2="ball_0" active="false"/>
+    <weld name="grab_ball_1" body1="claw" body2="ball_1" active="false"/>
+    <weld name="grab_ball_2" body1="claw" body2="ball_2" active="false"/>
+  </equality>
+</mujoco>

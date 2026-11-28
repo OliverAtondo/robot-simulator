@@ -9,3 +9,9 @@ runs/
 
 # SolidWorks temp files
 ~$*
+
+# vision
+datasets/
+print/
+*.pt
+config/servo_calibration.measured.yaml

@@ -8,4 +8,5 @@ tqdm
 rich
 tensorboard
 pyserial
+opencv-python>=4.8
 pytest

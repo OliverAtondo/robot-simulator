@@ -1,0 +1,73 @@
+# Real (and simulated) ball → plate task: camera, markers, objects and motion settings.
+# Used by scripts/sort_balls.py, scripts/calibrate_reach.py and scripts/vision_tool.py.
+#
+# TABLE FRAME (all positions below, in meters):
+#   origin = the base_yaw axis, on the table surface
+#   +X     = forward (where the arm points when base_yaw = 0)
+#   +Y     = to the robot's left,  +Z = up
+# Measure with a ruler/tape from the center of the base turntable.
+
+camera:
+  index: 0              # OpenCV index of the iPhone (Continuity Camera). `python scripts/vision_tool.py list`
+  width: 1920
+  height: 1080
+  intrinsics: config/camera_intrinsics.yaml   # written by `vision_tool.py intrinsics`
+  # Before calibrating, in the iPhone Control Center (Video Effects) turn OFF Center Stage,
+  # Portrait and Studio Light: Center Stage re-crops the image and breaks the calibration.
+
+markers:                # ArUco markers taped flat on the table (print with `vision_tool.py markers`)
+  dictionary: DICT_4X4_50
+  size: 0.05            # black square side length (m) AS PRINTED: measure it with a ruler
+  # Marker centers in the table frame. Orientation: the marker's top edge (as printed)
+  # faces +X (away from the robot). Keep them outside where the arm and the balls go.
+  positions:
+    0: [0.06, 0.28]
+    1: [0.06, -0.28]
+    2: [0.30, 0.20]
+    3: [0.30, -0.20]
+
+ball:
+  diameter: 0.05        # white sphere
+
+detector:
+  type: classic         # classic (white blob, no training) | yolo
+  weights: runs/yolo/balls/weights/best.pt
+  conf: 0.5
+  ball_class: ball      # class names in the YOLO dataset
+  plate_class: plate
+  v_min: 140            # classic: min brightness (0-255) of the ball. Lower = more of its
+  s_max: 60             # shaded side is kept (better center) but more false positives
+
+plates:                 # where the balls go (used when the detector does not see plates)
+  diameter: 0.12
+  positions:
+    # The claw is long, so with the tool vertical the reach is short: ~14-22 cm from the base
+    # axis to pick, ~12-13 cm (reliable) to drop at drop_z. Run `python scripts/sort_balls.py --reach-map`.
+    left:  [0.053, 0.113]
+    right: [0.053, -0.113]
+  use_detections: false # true = move each plate to the nearest detected "plate" (YOLO only)
+
+pick_area:              # only balls inside this box (table frame) are picked
+  x: [0.13, 0.20]
+  y: [-0.11, 0.11]
+
+grasp:
+  # Height (m above the table) of the tcp site (tip of the claw in the model) when closing
+  # on the ball. The ball center is at diameter/2 = 0.025. Tune it on the real arm: the
+  # fingers should close around the ball's equator.
+  tcp_z: 0.012
+  approach_z: 0.08      # tcp height above the ball before going down (lowered if unreachable)
+  drop_z: 0.06          # tcp height when opening over a plate (ball bottom clears the rim)
+  max_tilt_deg: 35      # max tool tilt from vertical (more = reaches farther, worse grasp)
+  gripper_open: 1.0     # 0 = closed .. 1 = open (servo_calibration.yaml: closed/open degrees)
+  gripper_closed: 0.0
+
+motion:
+  speed: 1.0            # multiplies every move duration (0.5 = twice as slow)
+  settle_s: 0.4         # wait after the final approach (servos settle, backlash takes up)
+  # Backlash take-up: in "precise" moves every joint first goes to q - preload (deg) and
+  # then to q, so it always arrives from the same side. 0 disables it for that joint.
+  #         base  shoulder elbow wrist_pitch wrist_roll
+  preload_deg: [3, 0, 0, 0, 0]
+
+correction: config/reach_correction.yaml    # written by scripts/calibrate_reach.py

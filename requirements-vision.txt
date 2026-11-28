@@ -1,0 +1,4 @@
+# Vision (camera, markers, YOLO). Installs PyTorch through ultralytics.
+-r requirements.txt
+opencv-python>=4.8
+ultralytics>=8.3
