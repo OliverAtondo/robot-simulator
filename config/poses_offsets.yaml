@@ -1,0 +1,26 @@
+# Poses for estimate_offsets.py (simulation degrees): claw tips in camera view, varied
+# reach / height / base angle, model load <= 4 kg·cm. Generated 2026-12-03.
+- name: p1
+  q_deg: [0, 0, 25, 95, 0]
+  gripper: 90
+- name: p2
+  q_deg: [0, -20, 65, 95, 0]
+  gripper: 90
+- name: p3
+  q_deg: [0, 0, 45, 95, 0]
+  gripper: 90
+- name: p4
+  q_deg: [0, -20, 45, 95, 0]
+  gripper: 90
+- name: p5
+  q_deg: [0, -15, 55, 85, 0]
+  gripper: 90
+- name: p6
+  q_deg: [0, -5, 40, 85, 0]
+  gripper: 90
+- name: b1
+  q_deg: [20, -20, 65, 95, 0]
+  gripper: 90
+- name: b2
+  q_deg: [-20, 0, 45, 95, 0]
+  gripper: 90

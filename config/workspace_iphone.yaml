@@ -1,0 +1,60 @@
+'# written by': 'scripts/calibrate_workspace.py: do not edit by hand. Units: mm, degrees.'
+date: '2026-12-03 17:08:44'
+frames: 'robot: origin base_yaw axis on the table, +X forward, +Y left, +Z up. camera:
+  OpenCV (x right, y down, z forward). Pose robot→camera: p_C = R·p_R + t'
+image_size:
+- 1920
+- 1080
+rms_px: .nan
+camera_position_mm:
+- 216.12
+- 17.1
+- 716.49
+camera_tilt_deg: 2.37
+rvec:
+- 2.22040799
+- -2.17397498
+- 0.03691699
+tvec_mm:
+- 17.3307
+- 245.5067
+- 706.9509
+R:
+- - 0.02126771
+  - -0.99975109
+  - -0.00674117
+- - -0.99894579
+  - -0.02097525
+  - -0.04083326
+- - 0.0406817
+  - 0.00760249
+  - -0.99914323
+homography_undistorted_px_to_table_mm:
+- - 0.0122798098
+  - -0.5198139532
+  - 517.1199292308
+- - -0.5267896073
+  - -0.0105375004
+  - 536.8545456457
+- - 4.9584e-06
+  - 3.00262e-05
+  - 1.0
+mm_per_px_at_x150: 0.5082
+markers: {}
+meta:
+  method: plates
+  plate:
+    plate_diameter_mm: 140.0
+    plate_rim_height_mm: 20.0
+    base_square_mm: 100.0
+    min_spots: 5
+  spots: 5
+  rim_fit_mm: 0.144
+  rim_fit_per_spot_mm:
+  - 0.127
+  - 0.129
+  - 0.118
+  - 0.174
+  - 0.161
+  base_edge_measured_mm: 98.7
+  source: ArmCam http://192.168.1.214:8080

@@ -1,0 +1,33 @@
+# Height homing: the real claw touched the table (plasticine on the table) here.
+date: '2026-12-03 18:36:23'
+note: claw lowered at model (170,-14) mm with the tool vertical; a person measured
+  the gap to the table
+steps:
+- model_tip_z_mm: 10
+  real_gap_mm: 25
+- model_tip_z_mm: -8
+  real_gap_mm: 5
+- model_tip_z_mm: -12
+  real_gap_mm: 0
+contact:
+  sim_q_deg:
+  - 0.1
+  - 28.0
+  - 83.1
+  - 71.1
+  - 0.0
+  servo_deg:
+  - 77.1
+  - 118.0
+  - 6.9
+  - 132.1
+  - 90.0
+  - 90.0
+  model_tip_mm:
+  - 170.0
+  - -14.0
+  - -12.0
+  camera_tip_xy_mm:
+  - 200.6
+  - 4.9
+  image: snapshots/touch_contact.jpg

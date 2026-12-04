@@ -1,0 +1,56 @@
+'# written by': 'scripts/calibrate_intrinsics.py: do not edit by hand'
+date: '2026-12-03 16:31:23'
+source: ArmCam http://192.168.1.214:8080
+image_size:
+- 1920
+- 1080
+rms_px: 0.2529
+views_used: 32
+views_dropped: 0
+K:
+- - 1389.1118
+  - 0.0
+  - 964.6809
+- - 0.0
+  - 1389.4993
+  - 535.8719
+- - 0.0
+  - 0.0
+  - 1.0
+dist:
+- 0.098337
+- -0.18328
+- 0.001379
+- 0.001175
+- 0.081017
+std_px:
+  fx: 2.561
+  fy: 2.567
+  cx: 2.336
+  cy: 2.356
+board:
+  squares_x: 9
+  squares_y: 6
+  square_mm: 25.634
+  marker_mm: 19.226
+  dictionary: DICT_5X5_100
+capture:
+  lens_position: '0.6824'
+  lock: locked
+  images: snapshots/intrinsics_20261203_162824
+ios_comparison:
+  ios_K:
+  - - 1389.243
+    - 0.0
+    - 961.656
+  - - 0.0
+    - 1389.243
+    - 535.02
+  - - 0.0
+    - 0.0
+    - 1.0
+  fx_diff_pct: -0.009472530130091219
+  fy_diff_pct: 0.018423004840006384
+  cx_diff_px: 3.0248026424420686
+  cy_diff_px: 0.8523422539290095
+  ios_lens_position: 0.6823529005050659

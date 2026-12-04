@@ -1,19 +1,25 @@
-// Serial → servo bridge for the 6-DOF arm on a NodeMCU-32S (ESP32), servos wired
-// DIRECTLY to GPIOs (no PCA9685). Library: "ESP32Servo" (Arduino Library Manager).
+// Serial → servo bridge for the 6-DOF arm: NodeMCU-32S (ESP32) + PCA9685 over I2C.
+// No PCA library: a small driver over Wire (below) so that
+//   - a reset of the ESP32 (every time the Mac opens the port) does NOT restart the PCA: if
+//     it is already running at 50 Hz it keeps outputting the same pulses, no glitch;
+//   - no I2C read before each pulse (the Adafruit writeMicroseconds reads the prescaler
+//     every time; a noisy read gave a wrong pulse); every write is checked and retried;
+//   - the 6 pulses are staggered in time, so the servos do not all draw current at once.
 // Board in the Arduino IDE: "NodeMCU-32S" (or "ESP32 Dev Module").
 //
-// WIRING: servo signal → GPIO in PINS[]; servo + → external 5-6 V supply;
-//         servo GND, supply GND and ESP32 GND MUST be connected together.
-//         Do NOT power the servos from the ESP32's 3V3/5V pins.
+// WIRING: PCA9685 SDA → GPIO 21, SCL → GPIO 22, VCC → ESP32 3V3, GND → GND (address 0x40).
+//         Servos on PCA channels 0-5 (base_yaw, shoulder, elbow, wrist_pitch, wrist_roll,
+//         gripper). Servo power on the PCA's V+ terminal from the external 5-6 V supply.
+//         Supply GND, PCA GND and ESP32 GND MUST be joined. Never power servos from the ESP32.
 //
 // The ESP32 RESETS every time the Mac opens the serial port (DTR/RTS → EN). So the sketch
 // saves the last pose in flash (NVS, only after the arm has been still for 1 s) and on boot
 // re-attaches every servo at THAT pose: opening the port does not make the arm jump.
-// With nothing saved yet (first boot after a fresh flash) it boots at REST_DEG, a
-// comfortable slightly bent pose. After a real power cut the arm may have dropped: the
-// first move back to the saved pose is a jump (one servo at a time).
+// With nothing saved yet (first boot after this sketch is flashed) it boots with every
+// servo at 90 (= what the calibration sketch leaves). After a real power cut the arm may
+// have dropped: the first move back to the saved pose is a jump (one servo at a time).
 // HOME_DEG is the zero pose of the simulation (arm straight up, see
-// config/servo_calibration.yaml): send H and mount the horns with the arm in that pose.
+// config/servo_calibration.yaml).
 //
 // Serial protocol, 115200 baud, one command per line:
 //   J d0 d1 d2 d3 d4 d5   targets in degrees per channel (clamped to 5-175). Silent (sent at 50 Hz
@@ -22,39 +28,125 @@
 //   H                     all channels to HOME_DEG (zero pose, arm straight up)
 //   R                     all channels to REST_DEG (comfortable low-stress pose)
 //   S <deg/s>             max speed (default MAX_SPEED_DEG_S)
-//   D                     detach: servos stop receiving pulses (go limp)
+//   D                     detach: PCA outputs off, servos stop receiving pulses (go limp)
 //   A                     attach again (at their last position)
-//   ?                     report: "POS ... TGT ... SPD ... ATT ..."
+//   ?                     report: "POS ... TGT ... SPD ... ATT ... I2CERR ... PCA warm|cold"
+//   P                     pulse check: needs a jumper from PCA channel 15's SIGNAL pin to
+//                         ESP32 GPIO 34. Outputs 1500 us on ch 15 and measures it; if the
+//                         PCA oscillator is not 27 MHz every angle is scaled → set OSC_HZ.
 // Every command except J answers one line starting with "OK" or "ERR".
 
-#include <ESP32Servo.h>
+#include <Wire.h>
 #include <Preferences.h>
+
+#define PIN_SDA 21
+#define PIN_SCL 22
+#define PIN_PULSE_CHECK 34       // input only; jumper from PCA ch 15 signal (command P)
+
+// ---------------------------------------------------------------- PCA9685 driver
+const uint8_t PCA_ADDR = 0x40;
+const float OSC_HZ = 27000000.0f;   // PCA internal oscillator (25-27 MHz chip to chip): tune with P
+const float PWM_HZ = 50.0f;
+const uint8_t PRESCALE = (uint8_t)(OSC_HZ / (4096.0f * PWM_HZ) + 0.5f) - 1;  // 131 at 27 MHz
+const uint8_t REG_MODE1 = 0x00, REG_MODE2 = 0x01, REG_LED0 = 0x06, REG_PRESCALE = 0xFE;
+const uint8_t MODE1_SLEEP = 0x10, MODE1_AI = 0x20, MODE1_RESTART = 0x80;
+const uint8_t CHECK_CH = 15;
+uint32_t i2cErrors = 0;
+bool pcaWasWarm = false;
+
+bool pcaWrite(uint8_t reg, const uint8_t *data, uint8_t n) {
+  for (uint8_t attempt = 0; attempt < 3; attempt++) {
+    Wire.beginTransmission(PCA_ADDR);
+    Wire.write(reg);
+    Wire.write(data, n);
+    if (Wire.endTransmission() == 0) return true;
+    i2cErrors++;
+  }
+  return false;
+}
+
+bool pcaWrite8(uint8_t reg, uint8_t v) { return pcaWrite(reg, &v, 1); }
+
+int pcaRead8(uint8_t reg) {
+  Wire.beginTransmission(PCA_ADDR);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) { i2cErrors++; return -1; }
+  if (Wire.requestFrom(PCA_ADDR, (uint8_t)1) != 1) { i2cErrors++; return -1; }
+  return Wire.read();
+}
+
+// Already configured by a previous boot (the PCA keeps running while the ESP32 resets)?
+bool pcaRunning() {
+  int m1 = pcaRead8(REG_MODE1), pre = pcaRead8(REG_PRESCALE);
+  return m1 >= 0 && pre == PRESCALE && !(m1 & MODE1_SLEEP) && (m1 & MODE1_AI);
+}
+
+void pcaColdInit() {
+  pcaWrite8(REG_MODE1, MODE1_SLEEP);           // oscillator off (needed to set the prescaler)
+  pcaWrite8(REG_PRESCALE, PRESCALE);
+  pcaWrite8(REG_MODE2, 0x04);                  // totem-pole outputs
+  pcaWrite8(REG_MODE1, MODE1_AI);              // wake up, auto-increment
+  delay(1);
+  pcaWrite8(REG_MODE1, MODE1_AI | MODE1_RESTART);
+}
+
+// Ticks last written to each channel (0xFFFF = unknown / off): a write that would not change
+// the pulse is skipped. One tick ≈ 0.44°, so a slow ramp repeats the same value often, and
+// every I2C transaction skipped is less bus traffic exposed to servo noise.
+uint16_t sentTicks[16] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF,
+                          0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+
+// Pulse of `us` microseconds on channel ch. Each channel starts its pulse at a different
+// time inside the 20 ms period (ch * 600 ticks ≈ 2.9 ms apart) to spread the current peaks.
+void pcaPulse(uint8_t ch, float us, bool force = false) {
+  uint16_t ticks = (uint16_t)lroundf(us * OSC_HZ / ((PRESCALE + 1) * 1e6f));
+  if (!force && sentTicks[ch] == ticks) return;
+  uint16_t on = (ch < 6 ? ch * 600 : 0), off = (on + ticks) & 0x0FFF;
+  uint8_t d[4] = {(uint8_t)on, (uint8_t)(on >> 8), (uint8_t)off, (uint8_t)(off >> 8)};
+  sentTicks[ch] = pcaWrite(REG_LED0 + 4 * ch, d, 4) ? ticks : 0xFFFF;  // failed: retry next tick
+}
+
+// Read back what the PCA is REALLY outputting on channel ch (µs), -1 if off / read error.
+float pcaReadPulseUs(uint8_t ch) {
+  Wire.beginTransmission(PCA_ADDR);
+  Wire.write(REG_LED0 + 4 * ch);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(PCA_ADDR, (uint8_t)4) != 4) { i2cErrors++; return -1; }
+  uint16_t on = Wire.read(); on |= (uint16_t)Wire.read() << 8;
+  uint16_t off = Wire.read(); off |= (uint16_t)Wire.read() << 8;
+  if (off & 0x1000) return -1;                 // full off
+  uint16_t ticks = (off - on) & 0x0FFF;
+  return ticks * (PRESCALE + 1) * 1e6f / OSC_HZ;
+}
+
+void pcaOff(uint8_t ch) {
+  uint8_t d[4] = {0, 0, 0, 0x10};              // FULL_OFF bit: no pulses (servo limp)
+  pcaWrite(REG_LED0 + 4 * ch, d, 4);
+  sentTicks[ch] = 0xFFFF;
+}
 
 const uint8_t N = 6;
 // Index = "channel" in config/servo_calibration.yaml
 const char *NAMES[N] = {"base_yaw", "shoulder", "elbow", "wrist_pitch", "wrist_roll", "gripper"};
-// Safe GPIOs on the NodeMCU-32S (avoid 0, 2, 5, 12, 15 = boot pins, and 34-39 = input only)
-const uint8_t PINS[N] = {17, 18, 19, 21, 22, 23};
+const uint8_t PCA_CH[N] = {0, 1, 2, 3, 4, 5};  // PCA9685 output of each channel
 // Home = "center" of every joint in servo_calibration.yaml; gripper between open 80 / closed 140
-const float HOME_DEG[N] = {90, 90, 90, 70, 90, 70};
-// REST = comfortable start pose (command R, and where the arm goes after boot): a soft "Z",
-// shoulder 15° forward, elbow 30° back, wrist 25° forward (sim q = 0, 15, -30, 25, 0).
-// Model gravity torque 0.4-0.7 kg·cm per pitch servo (~6% of MG996R stall), each one always
-// loaded to the same side so the backlash does not jitter; the tip stays above the base.
-// Gripper at 90 (almost open: + closes on this arm, open 80 / closed 140, never squeezes).
-const float REST_DEG[N] = {90, 75, 120, 95, 90, 90};
+const float HOME_DEG[N] = {90, 90, 90, 61, 90, 90};  // arm straight (wrist horn moved 2 teeth: straight at ~61)
+// REST = comfortable pose (command R): a soft "Z", shoulder 15° forward, elbow 30° back,
+// wrist 25° forward (sim q = 0, 15, -30, 25, 0). Model gravity torque 0.4-0.7 kg·cm per pitch
+// servo (~6% of MG996R stall), each one always loaded to the same side so the backlash does
+// not jitter. Gripper at 90 (almost open: + closes on this arm, never squeezes).
+const float REST_DEG[N] = {90, 105, 120, 86, 90, 90};  // shoulder + = forward (re-measured 2026-11-29)
+const float FIRST_BOOT_DEG[N] = {90, 90, 90, 90, 90, 90};
 // MG996R travel 0-180° with a 5° margin at each end so no servo reaches its internal stop
 // (a servo pushing against its stop stalls: ~2.5 A and heat). Keep in sync with min/max
 // in config/servo_calibration.yaml.
 const float MIN_DEG[N] = {5, 5, 5, 5, 5, 5};
 const float MAX_DEG[N] = {175, 175, 175, 175, 175, 175};
 
-const int PULSE_MIN_US = 500;      // same mapping as the Arduino/PCA9685 sketch: 0° = 500 us
-const int PULSE_MAX_US = 2500;     //                                           180° = 2500 us
+const int PULSE_MIN_US = 500;      // 0° = 500 us, 90° = 1500 us, 180° = 2500 us
+const int PULSE_MAX_US = 2500;
 const float MAX_SPEED_DEG_S = 90;  // weak arm with play: slow and smooth
 const uint32_t TICK_MS = 10;
 
-Servo servos[N];
 float current[N], target[N];
 float speed = MAX_SPEED_DEG_S;
 bool attachedAll = false;
@@ -62,6 +154,8 @@ Preferences prefs;          // NVS: last pose, survives the reset on serial-port
 float saved[N];
 uint32_t lastMoveMs = 0;
 const uint32_t SAVE_AFTER_STILL_MS = 1000;
+char buf[128];
+uint8_t len = 0;
 
 bool loadPose() {
   float p[N];
@@ -80,32 +174,49 @@ void savePoseIfChanged() {
   for (uint8_t i = 0; i < N; i++) saved[i] = current[i];
   prefs.putBytes("pos", saved, sizeof(saved));
 }
-char buf[128];
-uint8_t len = 0;
 
 int toMicros(float deg) {
   return PULSE_MIN_US + (int)lroundf((PULSE_MAX_US - PULSE_MIN_US) * deg / 180.0f);
 }
 
+void writeServo(uint8_t i, bool force = false) { pcaPulse(PCA_CH[i], toMicros(current[i]), force); }
+
 float clampDeg(uint8_t ch, float deg) {
   return constrain(deg, MIN_DEG[ch], MAX_DEG[ch]);
 }
 
-void attachAll() {
+// stagger: true = one servo every 150 ms (servos were limp: avoids a supply brown-out);
+// false = all at once (the PCA was already holding them there, nothing moves).
+void attachAll(bool stagger = true) {
   for (uint8_t i = 0; i < N; i++) {
-    if (!servos[i].attached()) {
-      servos[i].setPeriodHertz(50);
-      servos[i].attach(PINS[i], PULSE_MIN_US, PULSE_MAX_US);
-    }
-    servos[i].writeMicroseconds(toMicros(current[i]));
-    delay(150);  // one at a time: 6 servos starting together can brown out the supply
+    writeServo(i, true);   // always write: after boot / detach the cache does not match the PCA
+    if (stagger) delay(150);
   }
   attachedAll = true;
 }
 
 void detachAll() {
-  for (uint8_t i = 0; i < N; i++) servos[i].detach();
+  for (uint8_t i = 0; i < N; i++) pcaOff(PCA_CH[i]);
   attachedAll = false;
+}
+
+// Command P: measure what the PCA really outputs (jumper PCA ch 15 signal → GPIO 34).
+void pulseCheck() {
+  pinMode(PIN_PULSE_CHECK, INPUT);
+  pcaPulse(CHECK_CH, 1500);
+  delay(60);
+  float hi = 0, lo = 0;
+  uint8_t ok = 0;
+  for (uint8_t k = 0; k < 10; k++) {
+    unsigned long h = pulseIn(PIN_PULSE_CHECK, HIGH, 50000), l = pulseIn(PIN_PULSE_CHECK, LOW, 50000);
+    if (h && l) { hi += h; lo += l; ok++; }
+  }
+  pcaOff(CHECK_CH);
+  if (!ok) { Serial.println("ERR no pulse on GPIO 34 (jumper from PCA channel 15 signal pin?)"); return; }
+  hi /= ok; lo /= ok;
+  // pulse scales with 1/oscillator: real oscillator = OSC_HZ * 1500 / measured
+  Serial.printf("OK PULSE %.1f us (want 1500)  PERIOD %.0f us (want 20000)  OSC_HZ should be %.0f\n",
+                hi, hi + lo, OSC_HZ * 1500.0f / hi);
 }
 
 void report() {
@@ -114,7 +225,16 @@ void report() {
   Serial.print(" TGT");
   for (uint8_t i = 0; i < N; i++) { Serial.print(' '); Serial.print(target[i], 1); }
   Serial.print(" SPD "); Serial.print(speed, 0);
-  Serial.print(" ATT "); Serial.println(attachedAll ? 1 : 0);
+  Serial.print(" ATT "); Serial.print(attachedAll ? 1 : 0);
+  Serial.print(" I2CERR "); Serial.print(i2cErrors);
+  Serial.print(" PCA");   // degrees the PCA is really outputting (read back from its registers)
+  for (uint8_t i = 0; i < N; i++) {
+    float us = pcaReadPulseUs(PCA_CH[i]);
+    Serial.print(' ');
+    if (us < 0) Serial.print("off");
+    else Serial.print((us - PULSE_MIN_US) * 180.0f / (PULSE_MAX_US - PULSE_MIN_US), 1);
+  }
+  Serial.println(pcaWasWarm ? " PCA warm" : " PCA cold");
 }
 
 void handleLine(char *line) {
@@ -163,27 +283,33 @@ void handleLine(char *line) {
     case '?':
       report();
       break;
+    case 'P':
+      pulseCheck();
+      break;
     case '\0':
       break;
     default:
-      Serial.println("ERR commands: J d0..d5 | M ch deg | H | R | S deg/s | D | A | ?");
+      Serial.println("ERR commands: J d0..d5 | M ch deg | H | R | S deg/s | D | A | P | ?");
   }
 }
 
 void setup() {
   Serial.begin(115200);
-  ESP32PWM::allocateTimer(0);
-  ESP32PWM::allocateTimer(1);
-  ESP32PWM::allocateTimer(2);
-  ESP32PWM::allocateTimer(3);
-  // Re-attach where the arm was before the reset (saved pose), or at REST the first time.
-  prefs.begin("arm", false);
+  Wire.begin(PIN_SDA, PIN_SCL);
+  Wire.setClock(100000);   // 100 kHz: slower but more tolerant of servo noise on the wires
+  // If the PCA is already running at 50 Hz (only the ESP32 was reset), leave it alone: it
+  // keeps holding the servos while we boot. Otherwise configure it from scratch.
+  pcaWasWarm = pcaRunning();
+  if (!pcaWasWarm) pcaColdInit();
+  // Re-attach where the arm was before the reset (saved pose), or all at 90 the first time.
+  // Namespace "arm_pca": ignores the pose saved by the old GPIO sketch (other shoulder sense).
+  prefs.begin("arm_pca", false);
   bool had = loadPose();
-  if (!had) for (uint8_t i = 0; i < N; i++) saved[i] = REST_DEG[i];
+  if (!had) for (uint8_t i = 0; i < N; i++) saved[i] = FIRST_BOOT_DEG[i];
   for (uint8_t i = 0; i < N; i++) current[i] = target[i] = saved[i];
-  attachAll();
+  attachAll(!pcaWasWarm);  // warm PCA: servos are already there, write all at once
   lastMoveMs = millis();
-  Serial.println(had ? "arm bridge ready (ESP32) at saved pose" : "arm bridge ready (ESP32) at rest");
+  Serial.println(had ? "arm bridge ready (ESP32+PCA9685) at saved pose" : "arm bridge ready (ESP32+PCA9685) at 90");
 }
 
 void loop() {
@@ -206,7 +332,7 @@ void loop() {
       float d = constrain(target[i] - current[i], -step, step);
       if (d != 0) {
         current[i] += d;
-        servos[i].writeMicroseconds(toMicros(current[i]));
+        writeServo(i);
         moving = true;
       }
     }

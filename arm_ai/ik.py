@@ -69,3 +69,68 @@ def solve_ik(
             break
     q, err, ang = best
     return q, err, bool(err < tol and ang < dir_tol)
+
+
+def min_torque_ik(
+    sim: ArmSim,
+    safety,
+    z: float,
+    r: float | None = None,
+    r_tol: float = 0.01,
+    fixed: dict[int, float] | None = None,
+    max_tilt_deg: float = 30.0,
+    margin_deg: float = 10.0,
+    cal: dict | None = None,
+    step_deg: float = 2.0,
+) -> tuple[np.ndarray, dict] | tuple[None, None]:
+    """Gentlest pose (base_yaw = wrist_roll = 0) with the tool tip at height z.
+
+    Searches shoulder / elbow / wrist_pitch on a grid and returns the pose with the LOWEST
+    maximum gravity torque among the pitch servos, subject to:
+      - tool within max_tilt_deg of pointing straight down,
+      - safe (no floor / self collision, SafetyChecker),
+      - every servo at least margin_deg away from its calibrated min/max (no internal stops),
+      - optional: horizontal distance r ± r_tol from the base axis, and joints held at a
+        given angle: fixed = {joint index (1 shoulder, 2 elbow, 3 wrist_pitch): rad}.
+    Returns (q, info) or (None, None). info: r, tilt_deg, torque_kgcm (per joint).
+    """
+    from arm_ai.calibration import load_calibration
+    from arm_ai.sim import ARM_JOINTS
+
+    cal = cal or load_calibration()
+    m = sim.model
+    axis = sim.data.joint("base_yaw").xanchor[:2].copy()
+
+    def servo_ok(i, q_deg):
+        c = cal["joints"][ARM_JOINTS[i]]
+        d = c["center"] + c["direction"] * q_deg
+        return c["min"] + margin_deg <= d <= c["max"] - margin_deg
+
+    lo, hi = np.degrees(sim.ctrl_low), np.degrees(sim.ctrl_high)
+    fixed = fixed or {}
+
+    def values(i, step):
+        if i in fixed:
+            return [float(np.degrees(fixed[i]))]
+        return [v for v in np.arange(lo[i], hi[i] + 1e-9, step) if servo_ok(i, v)]
+
+    best, best_info = None, None
+    for sh in values(1, 5.0 if 2 not in fixed and 3 not in fixed else step_deg):
+        for el in values(2, step_deg):
+            for wr in values(3, step_deg):
+                q = np.radians([0.0, sh, el, wr, 0.0])
+                p = sim.fk(q)
+                if abs(p[2] - z) > step_deg * 0.0015:
+                    continue
+                rr = float(np.linalg.norm(p[:2] - axis))
+                if r is not None and abs(rr - r) > r_tol:
+                    continue
+                tilt = float(np.degrees(np.arccos(np.clip(-sim.fk_tool_dir(q)[2], -1, 1))))
+                if tilt > max_tilt_deg or not safety.is_safe(q):
+                    continue
+                tau = np.abs(safety.last_torque) / 9.81 * 100
+                if best is None or tau.max() < best_info["torque_kgcm"].max():
+                    best, best_info = q, {"r": rr, "z": float(p[2]), "tilt_deg": tilt, "torque_kgcm": tau}
+    if best is None:
+        return None, None
+    return best, best_info

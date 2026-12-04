@@ -1,4 +1,7 @@
-# Vision (camera, markers, YOLO). Installs PyTorch through ultralytics.
+# Vision. Calibration tools (capture, calibrate_intrinsics, calibrate_workspace, live_grid)
+# only need OpenCV + numpy + pyyaml: ArUco / ChArUco are in the main opencv-python package
+# since 4.7 (opencv-contrib-python is NOT needed).
 -r requirements.txt
 opencv-python>=4.8
+# YOLO detector (optional, scripts/train_yolo.py, detector.type: yolo). Installs PyTorch.
 ultralytics>=8.3

@@ -18,11 +18,12 @@
 # limits as MIN_DEG / MAX_DEG in hardware/esp32_servo_bridge. If a link hits the frame
 # before that, narrow min/max further to what you measure.
 joints:
-  # direction measured with hardware/servo_calibration (+ = more servo degrees):
-  base_yaw:    {channel: 0, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = left (sim +q = left too)
-  shoulder:    {channel: 1, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = back  (sim +q = forward)
+  # direction measured with hardware/servo_calibration on the PCA9685 (+ = more servo degrees),
+  # 2026-11-29. Views: from behind the arm looking at the objects; pitch joints from its right side.
+  base_yaw:    {channel: 0, center: 77, direction: 1,  min: 5, max: 175}  # -72°..+98°  + = left (sim +q = left too). Center measured with the camera 2026-12-03 (record_motion look3): at servo 90 the arm pointed 13° left (horn ~1 tooth off)
+  shoulder:    {channel: 1, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = down/forward (sim +q = forward)
   elbow:       {channel: 2, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = up    (sim +q = forward/down)
-  wrist_pitch: {channel: 3, center: 70, direction: 1,  min: 5, max: 175}  # -65°..+105° + = down  (sim +q = forward/down)
-  wrist_roll:  {channel: 4, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = clockwise seen from above (sim +q = counter-clockwise)
+  wrist_pitch: {channel: 3, center: 61, direction: 1,  min: 5, max: 175}  # -56°..+114° + = down  (sim +q = forward/down). Horn moved 2 teeth (2026-11-30): at 90 the claw is ~29° down; straight at 61 (verified on the real arm)
+  wrist_roll:  {channel: 4, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = counter-clockwise seen from behind, along the tool (sim +q = clockwise seen that way)
 gripper:       {channel: 5, closed: 140, open: 80}   # + closes on this arm: closed > open. ESTIMATED, measure with F + / -
 baudrate: 115200

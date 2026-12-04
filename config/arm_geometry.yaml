@@ -1,0 +1,11 @@
+# Real arm measurements that override the CAD model (models/arm_cad.xml) at load time.
+# Distances are AXIS TO AXIS (center of one joint's shaft to the next), measured on the real
+# arm with a ruler, in mm. Only the distance inside the plane the link rotates in counts.
+#
+# The CAD export puts the shoulder→elbow distance at 102.0 mm; the real arm measures 130
+# (measured 2026-12-03). elbow→wrist (130.5 in CAD, 130 real) and wrist→claw tip (173.6 in
+# CAD, 175 real) agree within ~1.5 mm, so they are left as they are.
+# The link meshes are NOT stretched: in the viewer the upper arm looks 28 mm short (a gap at
+# the elbow); the kinematics (FK, IK, the camera comparisons) use the real length.
+link_lengths_mm:
+  shoulder_to_elbow: 130.0

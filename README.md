@@ -28,6 +28,7 @@ arm_ai/
   correction.py        learned reach correction (sag / backlash / calibration errors)
   runtime.py           wires sim or real arm + camera together
   vision/              iPhone camera, ArUco table markers, ball detectors (classic / YOLO)
+  vision/armcam.py     client for the ArmCam iPhone app
 tools/
   adapt_fusion_mjcf.py Fusion-exported MJCF → arm_cad.xml (route A)
   inspect_stl.py       lists exported STLs (to identify parts, route B)
@@ -42,13 +43,20 @@ scripts/
   sort_balls.py        balls → plates (simulation or real arm + camera)
   servo_jog.py         servo calibration assistant (jog, backlash, sag, gripper)
   vision_tool.py       camera list, printable markers, lens calibration, live check
+  armcam_check.py      checks the ArmCam iPhone app (endpoints, snapshot, stream fps)
+  capture.py           save camera snapshots (key or burst), iPhone or webcam
+  calibrate_intrinsics.py  ChArUco board PDF + guided lens calibration → config/camera.yaml
+  calibrate_workspace.py   markers PDF + camera pose in the robot frame → config/workspace.yaml
+  live_grid.py         live 1 cm / 5 cm grid over the video to check the calibration
   calibrate_reach.py   learns the reach correction with the camera
   collect_dataset.py   YOLO dataset (real, pre-labeled, or synthetic from MuJoCo)
   train_yolo.py        trains YOLO
 hardware/arduino_servo_bridge/   Arduino + PCA9685 sketch
+ios/ArmCam/                      iPhone camera app (HTTP/MJPEG, focus/exposure lock) → ios/ArmCam/README.md
 config/servo_calibration.yaml    servo calibration (real arm AND simulation limits)
 config/pick_place.yaml           camera, markers, plates, grasp and motion settings
 docs/fusion_to_mujoco.md         step-by-step CAD → MuJoCo guide
+docs/vision.md                   fixed-camera calibration, step by step (frames, commands, why)
 ```
 
 ## Installation

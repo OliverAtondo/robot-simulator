@@ -1,0 +1,47 @@
+# One joint at a time, 5 steps (estimate_offsets.py): measures each joint's real
+# degrees per commanded degree and its zero. Simulation degrees. 2026-12-03.
+- name: elbow_25
+  q_deg: [0, -10, 25, 90, 0]
+  gripper: 90
+- name: elbow_35
+  q_deg: [0, -10, 35, 90, 0]
+  gripper: 90
+- name: elbow_45
+  q_deg: [0, -10, 45, 90, 0]
+  gripper: 90
+- name: elbow_55
+  q_deg: [0, -10, 55, 90, 0]
+  gripper: 90
+- name: elbow_65
+  q_deg: [0, -10, 65, 90, 0]
+  gripper: 90
+- name: wrist_60
+  q_deg: [0, -10, 45, 60, 0]
+  gripper: 90
+- name: wrist_70
+  q_deg: [0, -10, 45, 70, 0]
+  gripper: 90
+- name: wrist_80
+  q_deg: [0, -10, 45, 80, 0]
+  gripper: 90
+- name: wrist_90
+  q_deg: [0, -10, 45, 90, 0]
+  gripper: 90
+- name: wrist_100
+  q_deg: [0, -10, 45, 100, 0]
+  gripper: 90
+- name: shoulder_-20
+  q_deg: [0, -20, 45, 90, 0]
+  gripper: 90
+- name: shoulder_-15
+  q_deg: [0, -15, 45, 90, 0]
+  gripper: 90
+- name: shoulder_-10
+  q_deg: [0, -10, 45, 90, 0]
+  gripper: 90
+- name: shoulder_-5
+  q_deg: [0, -5, 45, 90, 0]
+  gripper: 90
+- name: shoulder_0
+  q_deg: [0, 0, 45, 90, 0]
+  gripper: 90

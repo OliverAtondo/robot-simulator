@@ -48,6 +48,7 @@ class SafetyChecker:
         # Against the floor: everything after the first moving link
         self.floor_geoms = [g for b in moving[1:] for g in geoms[b]] if self.floor >= 0 else []
         self.max_torque = torque_frac * np.abs(m.actuator_forcerange[sim.arm_act]).max(axis=1)
+        self.last_torque = np.zeros(len(sim.arm_jnt))
 
     def _pose(self, q):
         d = self.d
@@ -58,6 +59,10 @@ class SafetyChecker:
 
     def min_clearance(self, q) -> float:
         self._pose(q)
+        return self._clearance()
+
+    def _clearance(self) -> float:
+        """Minimum distance for the pose already set in self.d."""
         m, d, c = self.sim.model, self.d, 0.05
         for g1, g2 in self.pairs:
             c = min(c, mujoco.mj_geomDistance(m, d, g1, g2, 0.05, None))
@@ -70,9 +75,11 @@ class SafetyChecker:
         return self.d.qfrc_bias[self.sim.arm_dadr].copy()
 
     def is_safe(self, q) -> bool:
-        if np.any(np.abs(self.gravity_torque(q)) > self.max_torque):
+        """One mj_forward per pose. The gravity torque of q is kept in self.last_torque."""
+        self.last_torque = self.gravity_torque(q)
+        if np.any(np.abs(self.last_torque) > self.max_torque):
             return False
-        return self.min_clearance(q) >= self.clearance
+        return self._clearance() >= self.clearance
 
     def path_is_safe(self, q0, q1, step_rad: float = 0.05) -> bool:
         """Check intermediate poses of a joint-space interpolation q0 → q1."""

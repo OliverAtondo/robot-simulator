@@ -17,9 +17,11 @@ TARGET_BODY = "target"
 
 
 class ArmSim:
-    def __init__(self, model_path: str | Path | None = None, calibration: bool | str | Path = True):
+    def __init__(self, model_path: str | Path | None = None, calibration: bool | str | Path = True,
+                 geometry: bool | str | Path = True):
         """calibration: True = take joint limits from config/servo_calibration.yaml,
-        False = keep the limits in the XML, or a path to another calibration file."""
+        False = keep the limits in the XML, or a path to another calibration file.
+        geometry: True = apply the real link lengths of config/arm_geometry.yaml."""
         self.model_path = Path(model_path) if model_path else default_model_path()
         self.model = mujoco.MjModel.from_xml_path(str(self.model_path))
         self.data = mujoco.MjData(self.model)
@@ -29,6 +31,8 @@ class ArmSim:
         self.arm_jnt = np.array([m.joint(n).id for n in ARM_JOINTS])
         self.arm_qadr = m.jnt_qposadr[self.arm_jnt]
         self.arm_dadr = m.jnt_dofadr[self.arm_jnt]
+        if geometry:
+            self.apply_geometry(None if geometry is True else geometry)
         if calibration:
             self.apply_calibration(None if calibration is True else calibration)
         self.ctrl_low = m.actuator_ctrlrange[self.arm_act, 0].copy()
@@ -49,6 +53,36 @@ class ArmSim:
 
         self._scratch = mujoco.MjData(m)  # for FK without touching the real state
         self.reset()
+
+    # joint → the joint at the other end of its link (whose body gets moved)
+    _LINKS = {"shoulder_to_elbow": ("shoulder", "elbow"), "elbow_to_wrist": ("elbow", "wrist_pitch")}
+
+    def apply_geometry(self, path=None) -> None:
+        """Set axis-to-axis link lengths measured on the real arm (config/arm_geometry.yaml).
+        Only the distance in the link's rotation plane changes (the CAD anchors sit at arbitrary
+        points along each axis); the child body and everything after it are moved."""
+        import yaml
+
+        from arm_ai.paths import ROOT
+
+        f = Path(path) if path else ROOT / "config" / "arm_geometry.yaml"
+        if not f.exists():
+            return
+        lengths = (yaml.safe_load(f.read_text()) or {}).get("link_lengths_mm") or {}
+        m = self.model
+        for key, mm in lengths.items():
+            a_name, b_name = self._LINKS[key]
+            d = mujoco.MjData(m)
+            mujoco.mj_kinematics(m, d)
+            A, B = d.joint(a_name).xanchor.copy(), d.joint(b_name).xanchor.copy()
+            ax = d.xaxis[m.joint(a_name).id]
+            v = B - A
+            inplane = v - (v @ ax) * ax
+            L = np.linalg.norm(inplane)
+            child = m.jnt_bodyid[m.joint(b_name).id]
+            parent = m.body_parentid[child]
+            u_local = d.xmat[parent].reshape(3, 3).T @ (inplane / L)
+            m.body_pos[child] += (mm / 1000.0 - L) * u_local
 
     def apply_calibration(self, path=None) -> None:
         """Joint limits = range of the calibrated real servo."""
@@ -184,3 +218,35 @@ class ArmSim:
                 if b in arm_bodies:
                     n += 1
         return n
+
+
+class SimToRobot:
+    """Simulation world (m) → the vision ROBOT frame (mm): origin = base_yaw axis on the table,
+    +X = the direction the arm points with base_yaw = 0 (perpendicular to the shoulder axis),
+    +Y = left, +Z = up. The CAD model's world X is not exactly that direction, so this rotates."""
+
+    def __init__(self, sim: "ArmSim"):
+        m = sim.model
+        d = sim._kin(np.zeros(sim.n_arm))
+        self.axis = d.joint("base_yaw").xanchor[:2].copy()
+        a = d.xaxis[m.joint("shoulder").id].copy()
+        fwd = np.cross(a, [0.0, 0.0, 1.0])
+        fwd[2] = 0
+        fwd /= np.linalg.norm(fwd)
+        tip = sim.fk(np.radians([0, 30, 30, 30, 0]))[:2] - self.axis
+        if fwd[:2] @ tip < 0:
+            fwd = -fwd
+        self.X = fwd[:2]
+        self.Y = np.array([-fwd[1], fwd[0]])          # Z × X
+
+    def point(self, p_sim) -> np.ndarray:
+        p = np.asarray(p_sim, float)
+        r = p[..., :2] - self.axis
+        return np.stack([r @ self.X, r @ self.Y, p[..., 2]], axis=-1) * 1000.0
+
+
+def robot_to_sim(conv: "SimToRobot", p_mm) -> np.ndarray:
+    """Inverse of SimToRobot.point: robot frame (mm) → simulation world (m)."""
+    p = np.asarray(p_mm, float) / 1000.0
+    xy = conv.axis + p[0] * conv.X + p[1] * conv.Y
+    return np.array([xy[0], xy[1], p[2]])
