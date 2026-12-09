@@ -1,0 +1,40 @@
+'# written by': 'scripts/calibrate_intrinsics.py: do not edit by hand'
+date: '2026-12-04 13:03:10'
+source: webcam 0
+image_size:
+- 1920
+- 1080
+rms_px: 0.3421
+views_used: 24
+views_dropped: 1
+K:
+- - 1440.2893
+  - 0.0
+  - 947.5721
+- - 0.0
+  - 1441.6258
+  - 540.7365
+- - 0.0
+  - 0.0
+  - 1.0
+dist:
+- 0.032233
+- -0.160406
+- -0.001138
+- -0.002953
+- 0.131545
+std_px:
+  fx: 2.674
+  fy: 2.681
+  cx: 2.546
+  cy: 2.51
+board:
+  squares_x: 11
+  squares_y: 8
+  square_mm: 20.0
+  marker_mm: 15.0
+  dictionary: DICT_5X5_100
+capture:
+  lens_position: null
+  lock: null
+  images: snapshots/intrinsics_20261204_130104

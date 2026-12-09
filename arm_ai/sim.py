@@ -18,12 +18,17 @@ TARGET_BODY = "target"
 
 class ArmSim:
     def __init__(self, model_path: str | Path | None = None, calibration: bool | str | Path = True,
-                 geometry: bool | str | Path = True):
+                 geometry: bool | str | Path = True, spec_edit=None):
         """calibration: True = take joint limits from config/servo_calibration.yaml,
         False = keep the limits in the XML, or a path to another calibration file.
         geometry: True = apply the real link lengths of config/arm_geometry.yaml."""
         self.model_path = Path(model_path) if model_path else default_model_path()
-        self.model = mujoco.MjModel.from_xml_path(str(self.model_path))
+        if spec_edit is None:
+            self.model = mujoco.MjModel.from_xml_path(str(self.model_path))
+        else:                                  # e.g. add an object seen by the camera
+            spec = mujoco.MjSpec.from_file(str(self.model_path))
+            spec_edit(spec)
+            self.model = spec.compile()
         self.data = mujoco.MjData(self.model)
         m = self.model
 
@@ -47,6 +52,10 @@ class ArmSim:
         roll = m.joint("wrist_roll").id
         v = m.site_pos[self.tcp_id] - m.jnt_pos[roll]
         self.tool_axis_local = v / np.linalg.norm(v)
+
+        self.tcp_local_cad = m.site_pos[self.tcp_id].copy()   # before any measured offset
+        if geometry:
+            self.apply_tcp_offset(None if geometry is True else geometry)
 
         bid = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, TARGET_BODY)
         self.target_mocap = m.body_mocapid[bid] if bid >= 0 else -1
@@ -83,6 +92,41 @@ class ArmSim:
             parent = m.body_parentid[child]
             u_local = d.xmat[parent].reshape(3, 3).T @ (inplane / L)
             m.body_pos[child] += (mm / 1000.0 - L) * u_local
+
+    def apply_tcp_offset(self, path=None) -> None:
+        """Move the tcp site to the REAL grasp point (config/arm_geometry.yaml tcp_offset_mm:
+        [forward along the tool, claw's left, up], at the reference pose base = roll = 0). The
+        tool direction (tool_axis_local) keeps using the CAD tip, so the claw is not tilted."""
+        import yaml
+
+        from arm_ai.paths import ROOT
+
+        f = Path(path) if path else ROOT / "config" / "arm_geometry.yaml"
+        if not f.exists():
+            return
+        off = (yaml.safe_load(f.read_text()) or {}).get("tcp_offset_mm")
+        if not off:
+            return
+        m = self.model
+        d = mujoco.MjData(m)
+        q = np.radians([0, 20, 75, 100, 0])               # claw pointing forward / down, roll 0
+        d.qpos[self.arm_qadr] = q
+        mujoco.mj_kinematics(m, d)
+        R = d.xmat[self.tool_body].reshape(3, 3)
+        fwd = R @ self.tool_axis_local
+        left = d.xaxis[m.joint("wrist_pitch").id].copy()   # ⟂ to the arm plane
+        # make "left" point to the robot's left (+Y of the robot frame) at base_yaw = 0
+        sh = d.xaxis[m.joint("shoulder").id]
+        arm_fwd = np.cross(sh, [0, 0, 1.0])
+        tip = d.site_xpos[self.tcp_id] - d.joint("base_yaw").xanchor
+        if arm_fwd[:2] @ tip[:2] < 0:
+            arm_fwd = -arm_fwd
+        robot_left = np.cross([0, 0, 1.0], arm_fwd)
+        if left @ robot_left < 0:
+            left = -left
+        up = np.cross(fwd, left)
+        world = (off[0] * fwd + off[1] * left + off[2] * up) / 1000.0
+        m.site_pos[self.tcp_id] = self.tcp_local_cad + R.T @ world
 
     def apply_calibration(self, path=None) -> None:
         """Joint limits = range of the calibrated real servo."""

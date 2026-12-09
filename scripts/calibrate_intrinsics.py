@@ -316,6 +316,10 @@ def main():
     args = ap.parse_args()
     cfg = load_vision_config()
     cfg["_workspace_exists"] = Path(cfg["workspace_file"]).exists()
+    if args.cmd == "live" and not getattr(args, "screen", False) and str(getattr(args, "source", None) or cfg["source"]).isdigit():
+        from arm_ai.vision.uvc import require_logitech
+
+        require_logitech()
     {"board": cmd_board, "live": cmd_live, "images": cmd_images}[args.cmd](cfg, args)
 
 

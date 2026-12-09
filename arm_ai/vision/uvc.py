@@ -81,6 +81,31 @@ class UVCCamera:
             self.save(cur)
         return self.status()
 
+    def relock_exposure(self, settle_s: float = 3.0) -> dict:
+        """The room light changed: let exposure / white balance adapt, then lock them again.
+        Focus is NOT touched (the lens calibration stays valid)."""
+        import yaml
+
+        self.set("ae_mode", 8)
+        self.set("wb_auto", 1)
+        time.sleep(settle_s)
+        cur = {"exposure": self.get("exposure"), "wb_temp": self.get("wb_temp")}
+        # LED room lights flicker at 120 Hz (60 Hz mains): an exposure shorter than one period
+        # (8.3 ms) catches a different brightness on every photo, with stripes. Whole periods only.
+        cur["exposure"] = int(max(83, round(cur["exposure"] / 83.3) * 83.3))
+        self.set("ae_mode", 1)
+        self.set("exposure", cur["exposure"])
+        self.set("wb_auto", 0)
+        self.set("wb_temp", cur["wb_temp"])
+        saved = yaml.safe_load(SAVED.read_text()) if SAVED.exists() else {}
+        focus = saved.get("focus", self.get("focus"))
+        # the C920 drops its manual focus when the exposure mode changes: put the saved one back
+        self.set("focus_auto", 0)
+        time.sleep(0.1)
+        self.set("focus", focus)
+        self.save({"focus": focus, **cur})
+        return self.status()
+
     def unlock(self) -> dict:
         self.set("focus_auto", 1)
         self.set("ae_mode", 8)
@@ -107,3 +132,14 @@ class UVCCamera:
         self.set("wb_auto", 0)
         self.set("wb_temp", v["wb_temp"])
         return self.status()
+
+
+def require_logitech(vendor: int = 1133, product: int = 2194) -> None:
+    """Stop if the calibrated USB camera is not plugged in: with it missing, camera index 0 is the
+    laptop's own camera, and its photos must never be used to calibrate or to move the arm."""
+    import sys
+
+    try:
+        UVCCamera(vendor, product).status()
+    except Exception:
+        sys.exit("the Logitech C920 is not connected (index 0 would be the laptop camera): plug it in and retry")

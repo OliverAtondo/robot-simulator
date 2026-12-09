@@ -1,0 +1,10 @@
+snapshots/
+training/raw/
+training/dataset/
+training/review/
+training/runs/
+__pycache__/
+training/synth/
+training/synth_review/
+training/crops_review.jpg
+training/empty_table.jpg

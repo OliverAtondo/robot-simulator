@@ -1,0 +1,52 @@
+'# written by': 'scripts/calibrate_workspace.py: do not edit by hand. Units: mm, degrees.'
+date: '2026-12-04 13:13:13'
+frames: 'robot: origin base_yaw axis on the table, +X forward, +Y left, +Z up. camera:
+  OpenCV (x right, y down, z forward). Pose robot→camera: p_C = R·p_R + t'
+image_size:
+- 1920
+- 1080
+rms_px: .nan
+camera_position_mm:
+- 277.28
+- -41.33
+- 725.0
+camera_tilt_deg: 0.0
+rvec:
+- 2.27127889
+- 2.17046
+- 0.0
+tvec_mm:
+- 28.7025
+- -278.87
+- 725.0
+R:
+- - 0.04537276
+  - 0.99897013
+  - 0.0
+- - 0.99897013
+  - -0.04537276
+  - -0.0
+- - -0.0
+  - 0.0
+  - -1.0
+homography_undistorted_px_to_table_mm:
+- - 0.0228393355
+  - 0.502386501
+  - -16.0201435947
+- - 0.5028526848
+  - -0.0228181617
+  - -505.4765633307
+- - -0.0
+  - 0.0
+  - 1.0
+mm_per_px_at_x150: 0.5014
+markers: {}
+meta:
+  method: base corners + camera straight down
+  camera_height_mm: 725.0
+  base_corners_px:
+  - - 911.9
+    - 88.6
+  - - 1105.6
+    - 80.1
+  base_edge_mm: 97.4

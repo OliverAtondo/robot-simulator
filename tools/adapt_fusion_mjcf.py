@@ -10,7 +10,7 @@ What it does:
   - Gives them limits (±90° by default) and a position servo each
     (at runtime, config/servo_calibration.yaml overrides these limits)
   - Adds the `tcp` site at the tip of the last link (estimated, or use --tcp)
-  - Removes the original plane and adds floor, walls, lights, target and contact rules
+  - Removes the original plane and adds floor, lights, target and contact rules (no walls)
 
 Usage:
     python tools/adapt_fusion_mjcf.py
@@ -48,7 +48,6 @@ SCENE = """
     <texture type="skybox" builtin="gradient" rgb1="0.55 0.88 0.80" rgb2="0.25 0.65 0.58" width="512" height="512"/>
     <!-- white floor -->
     <material name="floor" rgba="1 1 1 1"/>
-    <material name="wall" rgba="0.36 0.80 0.71 1"/>
     <material name="arm" rgba="0.32 0.34 0.38 1" specular="0.5" shininess="0.5"/>
   </asset>
   <default>
@@ -163,14 +162,7 @@ def main():
                                castshadow="true", diffuse="0.6 0.6 0.6"))
     world.insert(1, ET.Element("geom", name="floor", type="plane", size="0.7 0.7 0.05",
                                material="floor", contype="1", conaffinity="1"))
-    # Walls (back and sides); the front (+X) is left open towards the camera
-    for i, (name, pos, size) in enumerate([
-        ("wall_back", "-0.7 0 0.3", "0.01 0.7 0.3"),
-        ("wall_left", "0 0.7 0.3", "0.7 0.01 0.3"),
-        ("wall_right", "0 -0.7 0.3", "0.7 0.01 0.3"),
-    ]):
-        world.insert(2 + i, ET.Element("geom", name=name, type="box", pos=pos, size=size,
-                                       material="wall", contype="1", conaffinity="1"))
+    # No walls: they blocked the view in the viewer (removed 2026-12-04 at the user's request)
     tgt = ET.Element("body", name="target", mocap="true", pos="0.15 0 0.2")
     ET.SubElement(tgt, "geom", type="sphere", size="0.012", rgba="0.1 0.9 0.2 0.6",
                   contype="0", conaffinity="0")

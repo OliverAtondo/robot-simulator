@@ -21,7 +21,7 @@ workspace_file: config/workspace.yaml    # written by scripts/calibrate_workspac
 charuco:
   squares_x: 11
   squares_y: 8
-  square_mm: 20.0
+  square_mm: 19.9           # MEASURED on the print 2026-12-07: 10 squares = 199 mm
   marker_mm: 15.0
   dictionary: DICT_5X5_100     # different family from the table markers: they never get confused
 
@@ -40,7 +40,7 @@ markers:
     # Positions are MEASURED BY THE CAMERA (`calibrate_workspace.py survey`): no tape measure.
   gripper:                     # part 3: small marker on the claw
     id: 30
-    size_mm: 25.0
+    size_mm: 30.0              # black square side as printed (calibrate_robot.py marker): MEASURE it
 
 # NO printer: workspace from a round plate + the robot's square base (`calibrate_workspace.py plates`).
 plates_calibration:
@@ -48,3 +48,8 @@ plates_calibration:
   plate_rim_height_mm: null    # MEASURE: height of the plate's top edge above the table
   base_square_mm: 100.0        # side of the robot's white square base (its corners touching the table are clicked)
   min_spots: 5                 # plate positions (more and more spread out = better)
+
+# Color of the plasticine on the claw's fingertips, as THIS camera sees it (OpenCV HSV:
+# H 0-179, S 0-255, V 0-255). Logitech C920 with the exposure locked: the blue is dark
+# (S ~200, V ~45); the claw's black plastic has the same hue but S ~110, V ~15.
+claw_hsv: [[92, 150, 8], [118, 255, 255]]     # V down to 8: in the claw's shadow the blue gets very dark

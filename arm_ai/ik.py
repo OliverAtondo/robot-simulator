@@ -134,3 +134,96 @@ def min_torque_ik(
     if best is None:
         return None, None
     return best, best_info
+
+
+def reach_ik(
+    sim: ArmSim,
+    safety,
+    r: float,
+    z: float,
+    max_tilt_deg: float = 45.0,
+    margin_deg: float = 8.0,
+    max_torque_kgcm: float = 9.0,
+    cal: dict | None = None,
+    tilt_step_deg: float = 2.0,
+    tilt_weight: float = 0.05,
+) -> tuple[np.ndarray, dict] | tuple[None, None]:
+    """Pose (base_yaw = wrist_roll = 0) with the TCP at horizontal distance r (m) from the base
+    axis and height z (m), SOLVED (Newton) instead of searched on a grid.
+
+    For every claw tilt φ in [-max_tilt, +max_tilt] (0 = pointing straight down, + = tip forward)
+    it solves shoulder / elbow / wrist for the three equations r, z, φ from a few starting poses,
+    keeps the solutions inside the CALIBRATED servo ranges (minus margin_deg), safe (SafetyChecker)
+    and under max_torque_kgcm, and returns the one with the lowest
+        max servo load (kg·cm) + tilt_weight · |φ| (deg)
+    i.e. near-vertical and gentle. info: r, z, tilt_deg, torque_kgcm.
+    """
+    from arm_ai.calibration import load_calibration
+    from arm_ai.sim import ARM_JOINTS
+
+    cal = cal or load_calibration()
+    axis = sim.data.joint("base_yaw").xanchor[:2].copy()
+    lim = []
+    for name in ARM_JOINTS:
+        c = cal["joints"][name]
+        a = (c["min"] + margin_deg - c["center"]) / c["direction"]
+        b = (c["max"] - margin_deg - c["center"]) / c["direction"]
+        lim.append(np.radians(sorted((a, b))))
+    lim = np.array(lim)
+
+    def resid(qp, phi):
+        q = np.array([0.0, qp[0], qp[1], qp[2], 0.0])
+        p = sim.fk(q)
+        d = sim.fk_tool_dir(q)
+        horiz = p[:2] - axis
+        rr = float(np.linalg.norm(horiz))
+        fwd = horiz / max(rr, 1e-9)
+        tilt = np.arctan2(d[:2] @ fwd, -d[2])
+        return np.array([rr - r, p[2] - z, (tilt - phi) * 0.15])      # 0.15 m per rad ≈ claw length
+
+    def solve(phi, seed):
+        x = np.array(seed, float)
+        for _ in range(30):
+            f = resid(x, phi)
+            if np.abs(f).max() < 2e-4:
+                return x
+            J = np.empty((3, 3))
+            for j in range(3):
+                dx = np.zeros(3)
+                dx[j] = 1e-5
+                J[:, j] = (resid(x + dx, phi) - f) / 1e-5
+            try:
+                step = np.linalg.solve(J.T @ J + 1e-6 * np.eye(3), -J.T @ f)
+            except np.linalg.LinAlgError:
+                return None
+            x = x + np.clip(step, -0.3, 0.3)
+        return x if np.abs(resid(x, phi)).max() < 5e-4 else None
+
+    seeds = [np.radians(s) for s in ((20, 60, 90), (0, 80, 100), (40, 40, 80), (10, 30, 120), (30, 70, 60))]
+    best, best_info, best_score = None, None, np.inf
+    prev = []
+    for phi_deg in np.arange(-max_tilt_deg, max_tilt_deg + 1e-9, tilt_step_deg):
+        phi = np.radians(phi_deg)
+        for seed in prev + seeds:
+            x = solve(phi, seed)
+            if x is None:
+                continue
+            q = np.array([0.0, x[0], x[1], x[2], 0.0])
+            if np.any(q < lim[:, 0]) or np.any(q > lim[:, 1]):
+                continue
+            if not safety.is_safe(q):
+                continue
+            tau = np.abs(safety.last_torque) / 9.81 * 100
+            if tau.max() > max_torque_kgcm:
+                continue
+            prev = [x]                                  # warm start for the next tilt
+            score = tau.max() + tilt_weight * abs(phi_deg)
+            if score < best_score:
+                p = sim.fk(q)
+                best, best_score = q, score
+                best_info = {"r": float(np.linalg.norm(p[:2] - axis)), "z": float(p[2]), "tilt_deg": float(phi_deg),
+                             "torque_kgcm": tau}
+            break
+    if best is None:
+        return None, None
+    return best, best_info

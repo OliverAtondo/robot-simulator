@@ -30,3 +30,4 @@ def sim_range_rad(c: dict) -> tuple[float, float]:
     b = (c["max"] - c["center"]) / c["direction"]
     lo, hi = sorted((a, b))
     return float(np.radians(lo)), float(np.radians(hi))
+

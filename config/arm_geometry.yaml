@@ -9,3 +9,13 @@
 # the elbow); the kinematics (FK, IK, the camera comparisons) use the real length.
 link_lengths_mm:
   shoulder_to_elbow: 130.0
+
+# Where the REAL grasp point (between the fingertips) is, relative to the CAD tcp site, in mm:
+# [forward along the tool, to the claw's LEFT, up]. "Left" = seen from behind the arm with the claw
+# pointing forward and wrist_roll = 0. The gripper servo shifts the real fingers 2 cm to the left
+# (user, 2026-12-04).
+tcp_offset_mm: [0.0, 5.0, 0.0]   # [forward along the tool, claw LEFT (seen from behind), up]. 2026-12-08 user: 10 mm → left finger hit; 0 mm → right finger hit → in the middle: 5 mm
+
+# Residual error of the real arm measured by eye on a grasp (2026-12-04, pawn at ~15 cm, claw
+# vertical): the claw landed 7.5 mm SHORT of the target. Pick targets are pushed this much farther.
+reach_correction_mm: 10.0   # user, 2026-12-07: the real claw lands ~1 cm short (toward the base): aim 10 mm further out

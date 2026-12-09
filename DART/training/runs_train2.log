@@ -1,0 +1,49 @@
+Ultralytics 8.4.231 🚀 Python-3.12.0 torch-2.15.0 MPS (Apple M2)
+[34m[1mengine/trainer: [0magnostic_nms=False, amp=True, angle=1.0, augment=False, auto_augment=randaugment, batch=16, bgr=0.0, box=7.5, cache=False, cfg=None, channels_last=None, classes=None, close_mosaic=10, cls=0.5, cls_pw=0.0, cls_remap=True, compile=False, conf=None, copy_paste=0.0, copy_paste_mode=flip, cos_lr=False, cutmix=0.0, data=/Users/oliverdaniel/Desktop/robot-simulator/DART/training/data.yaml, degrees=180.0, deterministic=True, device=mps, dfl=1.5, dgrad=0.5, dis=6.0, distill_model=None, dlam=1.0, dlog=1.0, dnn=False, dropout=0.0, dynamic=False, embed=None, epochs=80, erasing=0.4, exist_ok=True, fliplr=0.5, flipud=0.5, format=torchscript, fraction=1.0, freeze=None, hsv_h=0.015, hsv_s=0.5, hsv_v=0.4, imgsz=640, iou=None, kobj=1.0, line_width=None, lr0=0.001111, lrf=0.01, mask_ratio=4, max_det=300, mixup=0.0, mode=train, model=/Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb/weights/last.pt, momentum=0.937, mosaic=1.0, multi_scale=0.0, name=obb, nbs=64, nms=None, opset=None, optimize=False, optimizer=AdamW, overlap_mask=True, patience=40, perspective=0.0, plots=True, pose=12.0, pretrained=True, profile=False, project=/Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs, quantize=None, rect=False, resume=/Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb/weights/last.pt, retina_masks=True, rle=1.0, save=True, save_conf=False, save_crop=False, save_dir=/Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb, save_frames=False, save_json=False, save_period=-1, save_txt=False, scale=0.25, seed=0, shear=0.0, show=False, show_boxes=True, show_conf=True, show_labels=True, simplify=True, single_cls=False, source=None, split=val, stream_buffer=False, task=obb, tile=False, tile_overlap=0.2, time=None, tracker=ultralytics-tracker.yaml, translate=0.15, val=True, verbose=True, vid_stride=1, visualize=False, warmup_bias_lr=0.0, warmup_epochs=3.0, warmup_momentum=0.8, weight_decay=0.0005, workers=0, workspace=None
+
+                   from  n    params  module                                       arguments                     
+  0                  -1  1       464  ultralytics.nn.modules.conv.Conv             [3, 16, 3, 2]                 
+  1                  -1  1      4672  ultralytics.nn.modules.conv.Conv             [16, 32, 3, 2]                
+  2                  -1  1      7360  ultralytics.nn.modules.block.C2f             [32, 32, 1, True]             
+  3                  -1  1     18560  ultralytics.nn.modules.conv.Conv             [32, 64, 3, 2]                
+  4                  -1  2     49664  ultralytics.nn.modules.block.C2f             [64, 64, 2, True]             
+  5                  -1  1     73984  ultralytics.nn.modules.conv.Conv             [64, 128, 3, 2]               
+  6                  -1  2    197632  ultralytics.nn.modules.block.C2f             [128, 128, 2, True]           
+  7                  -1  1    295424  ultralytics.nn.modules.conv.Conv             [128, 256, 3, 2]              
+  8                  -1  1    460288  ultralytics.nn.modules.block.C2f             [256, 256, 1, True]           
+  9                  -1  1    164608  ultralytics.nn.modules.block.SPPF            [256, 256, 5]                 
+ 10                  -1  1         0  torch.nn.modules.upsampling.Upsample         [None, 2, 'nearest']          
+ 11             [-1, 6]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 12                  -1  1    148224  ultralytics.nn.modules.block.C2f             [384, 128, 1]                 
+ 13                  -1  1         0  torch.nn.modules.upsampling.Upsample         [None, 2, 'nearest']          
+ 14             [-1, 4]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 15                  -1  1     37248  ultralytics.nn.modules.block.C2f             [192, 64, 1]                  
+ 16                  -1  1     36992  ultralytics.nn.modules.conv.Conv             [64, 64, 3, 2]                
+ 17            [-1, 12]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 18                  -1  1    123648  ultralytics.nn.modules.block.C2f             [192, 128, 1]                 
+ 19                  -1  1    147712  ultralytics.nn.modules.conv.Conv             [128, 128, 3, 2]              
+ 20             [-1, 9]  1         0  ultralytics.nn.modules.conv.Concat           [1]                           
+ 21                  -1  1    493056  ultralytics.nn.modules.block.C2f             [384, 256, 1]                 
+ 22        [15, 18, 21]  1    823954  ultralytics.nn.modules.head.OBB              [5, 1, 16, None, [64, 128, 256]]
+YOLOv8n-obb summary: 144 layers, 3,083,490 parameters, 3,083,474 gradients, 8.4 GFLOPs
+
+Transferred 397/397 items from pretrained weights
+Freezing layer 'model.22.dfl.conv.weight'
+[34m[1mtrain: [0mFast image access ✅ (ping: 0.0±0.0 ms, read: 281.1±87.7 MB/s, size: 117.3 KB)
+[K[34m[1mtrain: [0mScanning /Users/oliverdaniel/Desktop/robot-simulator/DART/training/synth/labels/train.cache... 1806 images, 0 backgrounds, 0 corrupt: 100% ━━━━━━━━━━━━ 1806/1806 420.8Mit/s 0.0s
+[34m[1mval: [0mFast image access ✅ (ping: 0.0±0.0 ms, read: 375.6±66.7 MB/s, size: 127.4 KB)
+[K[34m[1mval: [0mScanning /Users/oliverdaniel/Desktop/robot-simulator/DART/training/synth/labels/val.cache... 194 images, 0 backgrounds, 0 corrupt: 100% ━━━━━━━━━━━━ 194/194 67.8Mit/s 0.0s
+[34m[1moptimizer:[0m AdamW(lr=0.001111, momentum=0.937) with parameter groups 63 weight(decay=0.0), 73 weight(decay=0.0005), 72 bias(decay=0.0)
+Plotting labels to /Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb/labels.jpg... 
+Resuming training /Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb/weights/last.pt from epoch 19 to 80 total epochs
+Using 1806 train, 194 val images for fraction=1.0 at imgsz=640
+Using 0 dataloader workers
+Logging results to [1m/Users/oliverdaniel/Desktop/robot-simulator/DART/training/runs/obb[0m
+Starting training for 80 epochs...
+
+      Epoch    GPU_mem   box_loss   cls_loss   dfl_loss angle_loss  Instances       Size
+/Users/oliverdaniel/Desktop/robot-simulator/.venv/lib/python3.12/site-packages/torch/autograd/graph.py:1113: UserWarning: index_put_with_accumulate_mps does not have a deterministic implementation, but you set 'torch.use_deterministic_algorithms(True, warn_only=True)'. You can file an issue at https://github.com/pytorch/pytorch/issues to help us prioritize adding deterministic support for this operation. (Triggered internally at /Users/runner/work/pytorch/pytorch/aten/src/ATen/Context.cpp:224.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+/Users/oliverdaniel/Desktop/robot-simulator/.venv/lib/python3.12/site-packages/torch/autograd/graph.py:1113: UserWarning: scatter_reduce_mps does not have a deterministic implementation, but you set 'torch.use_deterministic_algorithms(True, warn_only=True)'. You can file an issue at https://github.com/pytorch/pytorch/issues to help us prioritize adding deterministic support for this operation. (Triggered internally at /Users/runner/work/pytorch/pytorch/aten/src/ATen/Context.cpp:224.)
+  return Variable._execution_engine.run_backward(  # Calls into the C++ engine to run the backward pass
+[K      19/80      4.31G     0.4639     0.3469      1.112     0.1293        105        640: 0% ──────────── 0/113  15.2s[K      19/80      4.31G     0.4769     0.3497      1.079     0.1043         87        640: 0% ──────────── 1/113 14.9s/it 19.6s<27:51[K      19/80      4.31G     0.4934     0.3499      1.094     0.1041        117        640: 1% ──────────── 2/113 7.3s/it 22.9s<13:25

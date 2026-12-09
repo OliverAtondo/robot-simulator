@@ -20,10 +20,10 @@
 joints:
   # direction measured with hardware/servo_calibration on the PCA9685 (+ = more servo degrees),
   # 2026-11-29. Views: from behind the arm looking at the objects; pitch joints from its right side.
-  base_yaw:    {channel: 0, center: 77, direction: 1,  min: 5, max: 175}  # -72°..+98°  + = left (sim +q = left too). Center measured with the camera 2026-12-03 (record_motion look3): at servo 90 the arm pointed 13° left (horn ~1 tooth off)
-  shoulder:    {channel: 1, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = down/forward (sim +q = forward)
-  elbow:       {channel: 2, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = up    (sim +q = forward/down)
-  wrist_pitch: {channel: 3, center: 61, direction: 1,  min: 5, max: 175}  # -56°..+114° + = down  (sim +q = forward/down). Horn moved 2 teeth (2026-11-30): at 90 the claw is ~29° down; straight at 61 (verified on the real arm)
-  wrist_roll:  {channel: 4, center: 90, direction: -1, min: 5, max: 175}  # -85°..+85°  + = counter-clockwise seen from behind, along the tool (sim +q = clockwise seen that way)
-gripper:       {channel: 5, closed: 140, open: 80}   # + closes on this arm: closed > open. ESTIMATED, measure with F + / -
+  base_yaw:    {channel: 0, center: 85.0, direction: 1.15,  min: 5, max: 175}  # -72°..+98°  + = left (sim +q = left too). Center measured with the camera 2026-12-03 (record_motion look3): at servo 90 the arm pointed 13° left (horn ~1 tooth off)  [center 77 → 77: protractor 2026-12-07]  [center 77 → 85: base_fix.py by eye 2026-12-08]  [base_gain.py 2026-12-08: ±45° by protractor]
+  shoulder:    {channel: 1, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = down/forward (sim +q = forward)  [center 90 → 90: protractor 2026-12-07]
+  elbow:       {channel: 2, center: 85, direction: -1, min: 5, max: 175}  # -85°..+85°  + = up    (sim +q = forward/down)  [center 90 → 85: protractor 2026-12-07]
+  wrist_pitch: {channel: 3, center: 44.1, direction: 1.4,  min: 5, max: 175}  # 2026-12-04: 61 → 71.5, camera: the claw reached ~30 mm too far (fit to 2 photos, 2.5 mm).  Before: -56°..+114° + = down  (sim +q = forward/down). Horn moved 2 teeth (2026-11-30): at 90 the claw is ~29° down; straight at 61 (verified on the real arm)  [center 71.5 → 80.5: protractor 2026-12-07]
+  wrist_roll:  {channel: 4, center: 90, direction: 1,  min: 5, max: 175}  # direction flipped −1 → +1 on 2026-12-04: the camera saw the real claw turn OPPOSITE to the model (pick_object roll loop)  [center 90 → 90: protractor 2026-12-07]
+gripper:       {channel: 5, closed: 115, open: 70, grip_fraction: 0.9}   # + closes. 70 = fully open, 115 = fully closed (both mechanical limits, user 2026-12-04, fingertip sensor fitted). Firmware clamps ch 5 to 70-115
 baudrate: 115200

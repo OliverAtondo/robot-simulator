@@ -1,0 +1,65 @@
+'# written by': 'scripts/calibrate_workspace.py: do not edit by hand. Units: mm, degrees.'
+date: '2026-12-08 00:39:20'
+frames: 'robot: origin base_yaw axis on the table, +X forward, +Y left, +Z up. camera:
+  OpenCV (x right, y down, z forward). Pose robot→camera: p_C = R·p_R + t'
+image_size:
+- 1920
+- 1080
+rms_px: 14.3791
+camera_position_mm:
+- 136.37
+- 96.13
+- 674.79
+camera_tilt_deg: 14.68
+rvec:
+- -2.05450221
+- -2.02730218
+- 0.03586187
+tvec_mm:
+- 33.0752
+- -244.4214
+- 649.8786
+R:
+- - 0.02913013
+  - 0.98045388
+  - -0.19458066
+- - 0.98672236
+  - 0.00291151
+  - 0.16238996
+- - 0.15978238
+  - -0.19672753
+  - -0.96735095
+homography_undistorted_px_to_table_mm:
+- - 0.0356253063
+  - 0.4959731067
+  - -35.64307556
+- - 0.5246770308
+  - -0.010514731
+  - -535.6449834357
+- - 0.0001500682
+  - -0.0001251254
+  - 1.0
+mm_per_px_at_x150: 0.463
+markers: {}
+meta:
+  method: table plane from the ChArUco board at 5 places (robot origin / forward kept
+    from the previous calibration)
+  board_rms_px: 0.377
+  board_corners: 70
+  board_thickness_mm: 0.0
+  base_corners_px:
+  - - 972.0
+    - 255.5
+  - - 1160.1
+    - 251.8
+  base_edge_mm: 100.0
+  tip_fit_shift_mm_deg:
+  - -113.6
+  - -8.7
+  - -1.38
+  tape_shot_shift_mm:
+  - 21.0
+  - 0.0
+  tape_shot_note: origin re-anchored 2026-12-08 to the user's tape measure (tape 14-18.5
+    cm from the base edge, edge 85 mm from the axis)
+  table_views: 5

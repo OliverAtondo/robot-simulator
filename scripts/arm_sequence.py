@@ -31,7 +31,7 @@ import mujoco
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from arm_ai import ARM_JOINTS, ArmSim  # noqa: E402
+from arm_ai import ARM_JOINTS, ArmSim, play  # noqa: E402
 from arm_ai.calibration import load_calibration  # noqa: E402
 from arm_ai.hardware import servo_degrees_to_sim  # noqa: E402
 from arm_ai.safety import SafetyChecker  # noqa: E402
@@ -68,16 +68,22 @@ BASE_ONLY = [
     ("base center",          REST, 90, 1.0),
 ]
 
-def _each_joint(delta=5.0, hold=2.0):
-    """Every servo alone, +delta / -delta / back around REST (sim degrees), then the gripper."""
+def _each_joint(delta=5.0, hold=2.0, only=None):
+    """Every servo alone, +delta / -delta / back around REST (sim degrees), then the gripper.
+    only: servo letters / names to include (A base .. E wrist_roll, F gripper)."""
+    letters = dict(zip("ABCDEF", list(ARM_JOINTS) + ["gripper"]))
+    keep = None if not only else {letters.get(o.upper(), o) for o in only}
     steps = [("rest", REST, 90, 0.5)]
     for i, name in enumerate(ARM_JOINTS):
+        if keep is not None and name not in keep:
+            continue
         for sign, label in ((1, f"+{delta:g}"), (-1, f"-{delta:g}"), (0, "back")):
             q = list(REST)
             q[i] += sign * delta
             steps.append((f"{name} {label}", tuple(q), 90, hold))
-    for g, label in ((90 + delta, f"+{delta:g} (closes)"), (90 - delta, f"-{delta:g} (opens)"), (90, "back")):
-        steps.append((f"gripper {label}", REST, g, hold))
+    if keep is None or "gripper" in keep:
+        for g, label in ((90 + delta, f"+{delta:g} (closes)"), (90 - delta, f"-{delta:g} (opens)"), (90, "back")):
+            steps.append((f"gripper {label}", REST, g, hold))
     return steps
 
 
@@ -171,7 +177,7 @@ def to_servo(q_rad, cal) -> np.ndarray:
 def channels_line(q_rad, grip_deg, cal) -> list[float]:
     n_ch = 1 + max([c["channel"] for c in cal["joints"].values()] + [cal["gripper"]["channel"]])
     out = [90.0] * n_ch
-    for name, d in zip(ARM_JOINTS, to_servo(q_rad, cal)):
+    for name, d in zip(ARM_JOINTS, to_servo(play.command(q_rad), cal)):   # servo play pre-compensation
         c = cal["joints"][name]
         out[c["channel"]] = float(np.clip(d, c["min"], c["max"]))
     out[cal["gripper"]["channel"]] = float(grip_deg)
@@ -228,7 +234,7 @@ def print_mapping(steps, cal):
         print(f"{name:22s} {cells}  {g:5.0f}")
 
 
-def run_segments(segs, robot, sim, cal, viewer=None, after_step=None) -> None:
+def run_segments(segs, robot, sim, cal, viewer=None, after_step=None, on_tick=None) -> None:
     """Stream the planned samples at 50 Hz to the real arm (if any) and the simulation.
     after_step(name, q, g): called at the end of every step (after its pause), arm still."""
     m, d = sim.model, sim.data
@@ -241,6 +247,8 @@ def run_segments(segs, robot, sim, cal, viewer=None, after_step=None) -> None:
             d.qpos[sim.arm_qadr] = q
             d.ctrl[sim.arm_act] = q
             mujoco.mj_kinematics(m, d)
+            if on_tick is not None:
+                on_tick(name, q, g)
             if viewer is not None:
                 if not viewer.is_running():
                     raise KeyboardInterrupt
@@ -268,6 +276,7 @@ def main():
     ap.add_argument("--grip", type=float, default=110.0,
                     help="pick: gripper servo degrees when closed on the object (+ closes)")
     ap.add_argument("--max-servos", type=int, default=6, help="max servos moving in one step")
+    ap.add_argument("--only", nargs="+", help="joints sequence: only these servos (letters A-F or names), e.g. D E")
     ap.add_argument("--no-viewer", action="store_true")
     args = ap.parse_args()
 
@@ -305,6 +314,8 @@ def main():
               f"Claw tip at {info['z'] * 100:.1f} cm, tilted {info['tilt_deg']:.0f}° from vertical. "
               f"Grasp torque: " + ", ".join(f"{n} {t:.1f}" for n, t in zip(ARM_JOINTS, info["torque_kgcm"]))
               + " kg·cm")
+    elif args.sequence == "joints" and args.only:
+        seq = _each_joint(only=args.only)
     else:
         seq = SEQUENCES[args.sequence]
     q0_deg = tuple(np.round(np.degrees(servo_degrees_to_sim(start_degs, cal)[0]), 1))

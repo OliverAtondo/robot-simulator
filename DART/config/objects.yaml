@@ -1,0 +1,62 @@
+# The 4 objects (always the same) + the basket. Units: mm. Measured by the user, 2026-12-08.
+# YOLO class order = the order of `classes` (training/data.yaml uses the same order).
+#
+# Each object lists the ways it can REST on the table ("poses"): its footprint seen from above
+# (long x short) and its height. The planner picks the pose whose footprint matches what the camera
+# measures, so it knows how tall the object is (grasp height, how high to lift, how it falls in the basket).
+# grasp:
+#   across   the fingers close across the footprint's short side (TCP over the object)
+#   rim      a ring lying flat (too wide for the gripper): one finger in the hole, pinch the wall
+#   none     cannot be grasped this way (too wide): the planner says so instead of trying
+classes: [cinta_metrica, encendedor, plumon, cinta_adhesiva, canasta]
+
+objects:
+  cinta_metrica:                 # tape measure: roundish body 45 x 45, 22 thick, keychain
+    names: ["cinta", "cinta metrica", "cinta para medir", "flexometro", "tape measure"]
+    colour: black / red label
+    poses:
+      de_canto: {long: 45, short: 22, height: 45, grasp: across}     # standing on its edge
+      acostada: {long: 45, short: 45, height: 22, grasp: none}      # 45 mm: no room for the fingers
+    grip_mm: 3                   # close to the width minus this
+  encendedor:                    # lighter: oval section 25 x 19, 80 long, red
+    names: ["encendedor", "lighter"]
+    colour: red
+    poses:
+      plano: {long: 80, short: 25, height: 19, grasp: across}
+      de_lado: {long: 80, short: 19, height: 25, grasp: across}
+      parado: {long: 25, short: 19, height: 80, grasp: across}      # standing on its end: held near the top
+    grip_mm: 2
+  plumon:                        # marker: cylinder 15 diameter, 123 long (it can roll)
+    names: ["plumon", "marcador", "marker"]
+    colour: white with black zebra stripes, black cap
+    poses:
+      acostado: {long: 123, short: 15, height: 15, grasp: across}
+      parado: {long: 15, short: 15, height: 123, grasp: across}     # standing on its end: held near the top
+    grip_mm: 2
+  cinta_adhesiva:                # black tape roll: outer 54, hole 38, 17 wide
+    names: ["cinta adhesiva", "cinta negra", "adhesiva", "tape"]
+    colour: black
+    outer_diameter: 54
+    inner_diameter: 38
+    poses:
+      acostada: {long: 54, short: 54, height: 17, grasp: rim}
+      de_canto: {long: 54, short: 17, height: 54, grasp: across}
+    grip_mm: 2
+
+basket:                          # "canasta": outside 150 x 100, 75 tall; it moves around
+  long: 150
+  short: 100
+  height: 75
+  wall: 5                        # wall thickness
+  floor: 5                       # floor thickness (inside depth 70)
+  post_long: 21                  # corner posts inside the corners, along the long side
+  post_short: 16                 # ... along the short side  (with the wall: corners 26 x 21)
+
+gripper:
+  opening_mm: 50                 # fingertip gap fully open (servo 70), measured
+  pad_extra_mm: 5                # extra clearance for the LEFT finger: it carries the 1 cm pressure pad
+  margin_mm: 6                   # min clearance fingertip <-> object / wall edge when going down
+  finger_depth_mm: 55            # how deep the fingers reach below the palm (the palm must clear the top)
+  servo_open: 70
+  servo_closed: 115              # fingertips touching
+  max_close: 110.5               # never squeeze further (90 %)

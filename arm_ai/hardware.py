@@ -15,10 +15,14 @@ from arm_ai.calibration import load_calibration
 from arm_ai.sim import ARM_JOINTS
 
 
+
 def sim_to_servo_degrees(q: np.ndarray, gripper: float, cal: dict) -> list[float]:
     """q (rad, ARM_JOINTS order) + gripper opening [0, 1] → degrees per channel."""
+    from arm_ai import play
+
     n_ch = 1 + max([c["channel"] for c in cal["joints"].values()] + [cal["gripper"]["channel"]])
     out = [90.0] * n_ch
+    q = play.command(q)                      # servo play pre-compensation (no-op until measured)
     for name, qi in zip(ARM_JOINTS, q):
         c = cal["joints"][name]
         deg = c["center"] + c["direction"] * np.degrees(qi)
@@ -30,8 +34,11 @@ def sim_to_servo_degrees(q: np.ndarray, gripper: float, cal: dict) -> list[float
 
 def servo_degrees_to_sim(degs, cal: dict) -> tuple[np.ndarray, float]:
     """Inverse of sim_to_servo_degrees: degrees per channel → (q rad, gripper opening [0, 1])."""
+    from arm_ai import play
+
     q = np.array([np.radians((degs[c["channel"]] - c["center"]) / c["direction"])
                   for c in (cal["joints"][n] for n in ARM_JOINTS)])
+    q = play.uncommand(q)                    # where the arm really is, inside the servo play
     g = cal["gripper"]
     return q, float(np.clip((degs[g["channel"]] - g["closed"]) / (g["open"] - g["closed"]), 0, 1))
 

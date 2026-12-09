@@ -1,0 +1,8 @@
+# Locked webcam settings (scripts/webcam_lock.py). The lens calibration is only
+# valid with this focus: `webcam_lock.py restore` after re-plugging the camera.
+vendor: 1133
+product: 2194
+focus: 35
+exposure: 333
+wb_temp: 3088
+date: '2026-12-08 19:53:09'

@@ -2,7 +2,7 @@
 # valid with this focus: `webcam_lock.py restore` after re-plugging the camera.
 vendor: 1133
 product: 2194
-focus: 30
-exposure: 83
-wb_temp: 3656
-date: '2026-12-04 12:08:59'
+focus: 35
+exposure: 333
+wb_temp: 3088
+date: '2026-12-08 19:53:09'

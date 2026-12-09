@@ -30,6 +30,9 @@ def main():
     ap.add_argument("--source", help="armcam | http://IP:8080 | camera index (default: config/vision.yaml)")
     ap.add_argument("--height", type=float, default=0.0, help="grid height above the table (mm)")
     ap.add_argument("--track", action="store_true", help="re-locate the camera from the markers every 2 s")
+    ap.add_argument("--nadir", type=float, metavar="HEIGHT_MM",
+                    help="APPROXIMATE grid before the workspace calibration: camera assumed straight down at "
+                         "this height, image up = +X, origin = the point under the camera (not the arm)")
     args = ap.parse_args()
 
     import cv2
@@ -37,7 +40,17 @@ def main():
     from arm_ai.vision.sources import open_source
 
     cfg = load_vision_config()
-    ws = Workspace.load(cfg["workspace_file"], cfg["camera_file"])
+    if args.nadir:
+        import cv2
+
+        from arm_ai.vision.charuco import load_camera_yaml
+
+        K, dist, size = load_camera_yaml(cfg["camera_file"])
+        R = np.array([[0.0, -1, 0], [-1, 0, 0], [0, 0, -1]])     # x_img = -Y, y_img = -X, z = down
+        ws = Workspace(K, dist, cv2.Rodrigues(R)[0].ravel(), -R @ np.array([0, 0, args.nadir]), size)
+        print(f"APPROXIMATE grid: origin = point under the camera, camera assumed straight down at {args.nadir:g} mm")
+    else:
+        ws = Workspace.load(cfg["workspace_file"], cfg["camera_file"])
     L = MarkerLayout.from_cfg(cfg)
     det = L.detector()
     src = open_source(args.source or cfg["source"])

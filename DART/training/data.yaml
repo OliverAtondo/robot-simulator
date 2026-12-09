@@ -1,0 +1,9 @@
+path: /Users/oliverdaniel/Desktop/robot-simulator/DART/training/synth
+train: images/train
+val: images/val
+names:
+  0: cinta_metrica
+  1: encendedor
+  2: plumon
+  3: cinta_adhesiva
+  4: canasta

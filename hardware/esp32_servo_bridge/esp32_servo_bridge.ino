@@ -31,6 +31,9 @@
 //   D                     detach: PCA outputs off, servos stop receiving pulses (go limp)
 //   A                     attach again (at their last position)
 //   ?                     report: "POS ... TGT ... SPD ... ATT ... I2CERR ... PCA warm|cold"
+//   U                     unlatch the gripper after a pressure stop (see gripGuard)
+//   T <0-255>             gripper pressure limit (default 40, saved): the gripper stops CLOSING when the
+//                         fingertip pressure sensor reads this much (opening is always allowed)
 //   P                     pulse check: needs a jumper from PCA channel 15's SIGNAL pin to
 //                         ESP32 GPIO 34. Outputs 1500 us on ch 15 and measures it; if the
 //                         PCA oscillator is not 27 MHz every angle is scaled → set OSC_HZ.
@@ -42,6 +45,13 @@
 #define PIN_SDA 21
 #define PIN_SCL 22
 #define PIN_PULSE_CHECK 34       // input only; jumper from PCA ch 15 signal (command P)
+// Fingertip pressure sensor (homemade: aluminum foil + graphite): 3V3 — sensor — GPIO 32 — 10 kΩ — GND.
+// More pressure → lower sensor resistance → higher voltage. NEVER more than 3.3 V on this pin.
+#define PIN_PRESSURE 32          // ADC1 (works with Wi-Fi on)
+const uint8_t GRIP_CH = 5;       // gripper channel; + closes on this arm
+uint8_t pressLimit = 40;         // 0-255: stop closing at this pressure (command T, saved in NVS)
+float pressure = 0;              // filtered reading, 0-255
+bool gripStopped = false;
 
 // ---------------------------------------------------------------- PCA9685 driver
 const uint8_t PCA_ADDR = 0x40;
@@ -76,16 +86,27 @@ int pcaRead8(uint8_t reg) {
 }
 
 // Already configured by a previous boot (the PCA keeps running while the ESP32 resets)?
+// A single noisy I2C read used to make a running PCA look "cold": the cold init then turned
+// every output off for a moment and the shoulder dropped. Now: up to 5 tries.
 bool pcaRunning() {
-  int m1 = pcaRead8(REG_MODE1), pre = pcaRead8(REG_PRESCALE);
-  return m1 >= 0 && pre == PRESCALE && !(m1 & MODE1_SLEEP) && (m1 & MODE1_AI);
+  for (uint8_t k = 0; k < 5; k++) {
+    int m1 = pcaRead8(REG_MODE1), pre = pcaRead8(REG_PRESCALE);
+    if (m1 >= 0 && pre >= 0) return pre == PRESCALE && !(m1 & MODE1_SLEEP) && (m1 & MODE1_AI);
+    delay(3);
+  }
+  return false;
 }
 
 void pcaColdInit() {
-  pcaWrite8(REG_MODE1, MODE1_SLEEP);           // oscillator off (needed to set the prescaler)
+  pcaWrite8(REG_MODE1, MODE1_SLEEP | MODE1_AI); // oscillator off (needed to set the prescaler)
   pcaWrite8(REG_PRESCALE, PRESCALE);
   pcaWrite8(REG_MODE2, 0x04);                  // totem-pole outputs
-  pcaWrite8(REG_MODE1, MODE1_AI);              // wake up, auto-increment
+}
+
+// Wake the oscillator AFTER every channel's pulse is programmed: all servos get the right
+// pulse at the same instant, none is left without signal while the others are attached.
+void pcaWake() {
+  pcaWrite8(REG_MODE1, MODE1_AI);
   delay(1);
   pcaWrite8(REG_MODE1, MODE1_AI | MODE1_RESTART);
 }
@@ -118,6 +139,28 @@ float pcaReadPulseUs(uint8_t ch) {
   return ticks * (PRESCALE + 1) * 1e6f / OSC_HZ;
 }
 
+// Readback watchdog: a write corrupted by noise used to stay in the PCA (unchanged values are
+// not rewritten) and that servo got a wrong pulse until it moved again. Every tick ONE channel
+// is read back and compared with what it should output; a mismatch is rewritten and counted.
+uint32_t pcaFixes = 0;
+uint8_t verifyCh = 0;
+
+void pcaVerifyNext(const float *deg, int (*toUs)(float)) {
+  uint8_t ch = verifyCh;
+  verifyCh = (verifyCh + 1) % 6;
+  Wire.beginTransmission(PCA_ADDR);
+  Wire.write(REG_LED0 + 4 * ch);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(PCA_ADDR, (uint8_t)4) != 4) { i2cErrors++; return; }
+  uint16_t on = Wire.read(); on |= (uint16_t)Wire.read() << 8;
+  uint16_t off = Wire.read(); off |= (uint16_t)Wire.read() << 8;
+  uint16_t ticks = (uint16_t)lroundf(toUs(deg[ch]) * OSC_HZ / ((PRESCALE + 1) * 1e6f));
+  uint16_t want_on = ch * 600, want_off = (want_on + ticks) & 0x0FFF;
+  if (on != want_on || off != want_off) {
+    pcaFixes++;
+    pcaPulse(ch, toUs(deg[ch]), true);
+  }
+}
+
 void pcaOff(uint8_t ch) {
   uint8_t d[4] = {0, 0, 0, 0x10};              // FULL_OFF bit: no pulses (servo limp)
   pcaWrite(REG_LED0 + 4 * ch, d, 4);
@@ -139,8 +182,10 @@ const float FIRST_BOOT_DEG[N] = {90, 90, 90, 90, 90, 90};
 // MG996R travel 0-180° with a 5° margin at each end so no servo reaches its internal stop
 // (a servo pushing against its stop stalls: ~2.5 A and heat). Keep in sync with min/max
 // in config/servo_calibration.yaml.
-const float MIN_DEG[N] = {5, 5, 5, 5, 5, 5};
-const float MAX_DEG[N] = {175, 175, 175, 175, 175, 175};
+const float MIN_DEG[N] = {5, 5, 5, 5, 5, 70};
+// Gripper (ch 5): its mechanical limits, measured 2026-12-04 with the fingertip sensor fitted:
+// 70 = fully open, 115 = fully closed. Outside them the servo forces against a stop (140 broke it).
+const float MAX_DEG[N] = {175, 175, 175, 175, 175, 115};
 
 const int PULSE_MIN_US = 500;      // 0° = 500 us, 90° = 1500 us, 180° = 2500 us
 const int PULSE_MAX_US = 2500;
@@ -161,9 +206,11 @@ bool loadPose() {
   float p[N];
   if (prefs.getBytes("pos", p, sizeof(p)) != sizeof(p)) return false;
   for (uint8_t i = 0; i < N; i++) {
-    if (!(p[i] >= MIN_DEG[i] && p[i] <= MAX_DEG[i])) return false;  // also rejects NaN
+    if (!(p[i] >= 0 && p[i] <= 180)) return false;  // garbage / NaN only
   }
-  for (uint8_t i = 0; i < N; i++) saved[i] = p[i];
+  // A saved value outside today's limits (e.g. a gripper at 140 before the 110 cap) is clamped,
+  // NOT a reason to throw the whole pose away (that would make every servo jump to 90).
+  for (uint8_t i = 0; i < N; i++) saved[i] = constrain(p[i], MIN_DEG[i], MAX_DEG[i]);
   return true;
 }
 
@@ -219,6 +266,34 @@ void pulseCheck() {
                 hi, hi + lo, OSC_HZ * 1500.0f / hi);
 }
 
+// 12-bit ADC (0-4095) → 0-255, light low-pass filter (servo noise on the wires)
+void readPressure() {
+  float raw = analogRead(PIN_PRESSURE) / 16.0f;
+  pressure = 0.7f * pressure + 0.3f * raw;
+}
+
+// EMERGENCY LATCH (2 gripper servos broke while closing). Checked on EVERY loop pass with the
+// RAW, unfiltered reading: the first sample above pressLimit — even a noise spike — stops the
+// gripper, backs it off 1° (no extra squeeze, still holding) and LATCHES: it never closes again until the
+// command U (or a reset of the ESP32). Opening is always allowed.
+bool gripLatched = false;
+
+int pressMax = 0;                              // highest RAW sample since boot (diagnostics: noise)
+
+void gripGuard() {
+  int raw = analogRead(PIN_PRESSURE) >> 4;     // 0-255, no filter: immediate
+  if (raw > pressMax) pressMax = raw;
+  if (raw > pressLimit && !gripLatched) {
+    gripLatched = true;
+    current[GRIP_CH] = constrain(current[GRIP_CH] - 1, MIN_DEG[GRIP_CH], MAX_DEG[GRIP_CH]);   // back off 1°: no extra squeeze, still touching
+    target[GRIP_CH] = current[GRIP_CH];
+    if (attachedAll) writeServo(GRIP_CH, true);
+    Serial.printf("GRIP LATCHED: pressure %d > %d, gripper backed off to %.1f deg\n", raw, pressLimit, current[GRIP_CH]);
+  }
+  if (gripLatched && target[GRIP_CH] > current[GRIP_CH]) target[GRIP_CH] = current[GRIP_CH];   // no closing
+  gripStopped = gripLatched;
+}
+
 void report() {
   Serial.print("OK POS");
   for (uint8_t i = 0; i < N; i++) { Serial.print(' '); Serial.print(current[i], 1); }
@@ -234,7 +309,9 @@ void report() {
     if (us < 0) Serial.print("off");
     else Serial.print((us - PULSE_MIN_US) * 180.0f / (PULSE_MAX_US - PULSE_MIN_US), 1);
   }
-  Serial.println(pcaWasWarm ? " PCA warm" : " PCA cold");
+  Serial.print(pcaWasWarm ? " PCA warm" : " PCA cold");
+  Serial.printf(" PRES %.0f PMAX %d LIM %d GRIP %d FIX %lu\n", pressure, pressMax, pressLimit, gripStopped ? 1 : 0,
+                (unsigned long)pcaFixes);
 }
 
 void handleLine(char *line) {
@@ -283,13 +360,26 @@ void handleLine(char *line) {
     case '?':
       report();
       break;
+    case 'T': {
+      int v = atoi(args);
+      if (v < 1 || v > 255) { Serial.println("ERR pressure limit 1-255"); break; }
+      pressLimit = v;
+      prefs.putUChar("plim", pressLimit);        // survives the reset on every port open
+      Serial.printf("OK pressure limit %d (saved)\n", pressLimit);
+      break;
+    }
+    case 'U':
+      gripLatched = false;
+      gripStopped = false;
+      Serial.println("OK gripper unlatched");
+      break;
     case 'P':
       pulseCheck();
       break;
     case '\0':
       break;
     default:
-      Serial.println("ERR commands: J d0..d5 | M ch deg | H | R | S deg/s | D | A | P | ?");
+      Serial.println("ERR commands: J d0..d5 | M ch deg | H | R | S deg/s | T limit | U | D | A | P | ?");
   }
 }
 
@@ -297,22 +387,32 @@ void setup() {
   Serial.begin(115200);
   Wire.begin(PIN_SDA, PIN_SCL);
   Wire.setClock(100000);   // 100 kHz: slower but more tolerant of servo noise on the wires
+  analogReadResolution(12);
+  analogSetPinAttenuation(PIN_PRESSURE, ADC_11db);   // full 0-3.3 V range
+  for (int i = 0; i < 20; i++) readPressure();
   // If the PCA is already running at 50 Hz (only the ESP32 was reset), leave it alone: it
   // keeps holding the servos while we boot. Otherwise configure it from scratch.
   pcaWasWarm = pcaRunning();
-  if (!pcaWasWarm) pcaColdInit();
   // Re-attach where the arm was before the reset (saved pose), or all at 90 the first time.
   // Namespace "arm_pca": ignores the pose saved by the old GPIO sketch (other shoulder sense).
   prefs.begin("arm_pca", false);
+  pressLimit = prefs.getUChar("plim", 40);
   bool had = loadPose();
   if (!had) for (uint8_t i = 0; i < N; i++) saved[i] = FIRST_BOOT_DEG[i];
-  for (uint8_t i = 0; i < N; i++) current[i] = target[i] = saved[i];
-  attachAll(!pcaWasWarm);  // warm PCA: servos are already there, write all at once
+  for (uint8_t i = 0; i < N; i++) current[i] = target[i] = clampDeg(i, saved[i]);
+  if (pcaWasWarm) {
+    attachAll(false);      // the PCA kept holding the servos through the ESP32 reset
+  } else {
+    pcaColdInit();         // asleep: program every pulse first...
+    attachAll(false);
+    pcaWake();             // ...then start all outputs together (no servo left limp)
+  }
   lastMoveMs = millis();
   Serial.println(had ? "arm bridge ready (ESP32+PCA9685) at saved pose" : "arm bridge ready (ESP32+PCA9685) at 90");
 }
 
 void loop() {
+  gripGuard();
   while (Serial.available()) {
     char c = Serial.read();
     if (c == '\n' || c == '\r') {
@@ -326,9 +426,12 @@ void loop() {
   if (now - last >= TICK_MS) {
     float step = speed * (now - last) / 1000.0f;
     last = now;
+    readPressure();                 // filtered value: only for the '?' report
+    gripGuard();
     if (!attachedAll) return;
     bool moving = false;
     for (uint8_t i = 0; i < N; i++) {
+      if (i == GRIP_CH) gripGuard();   // one more raw check just before the gripper moves
       float d = constrain(target[i] - current[i], -step, step);
       if (d != 0) {
         current[i] += d;
@@ -336,6 +439,7 @@ void loop() {
         moving = true;
       }
     }
+    pcaVerifyNext(current, toMicros);
     if (moving) lastMoveMs = now;
     else if (now - lastMoveMs >= SAVE_AFTER_STILL_MS) savePoseIfChanged();  // still for 1 s
   }

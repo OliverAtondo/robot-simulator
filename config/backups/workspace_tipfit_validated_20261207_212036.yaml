@@ -1,0 +1,58 @@
+'# written by': 'scripts/calibrate_workspace.py: do not edit by hand. Units: mm, degrees.'
+date: '2026-12-07 20:32:46'
+frames: 'robot: origin base_yaw axis on the table, +X forward, +Y left, +Z up. camera:
+  OpenCV (x right, y down, z forward). Pose robot→camera: p_C = R·p_R + t'
+image_size:
+- 1920
+- 1080
+rms_px: 0.3766
+camera_position_mm:
+- 398.06
+- -21.92
+- 748.76
+camera_tilt_deg: 6.46
+rvec:
+- 2.16893681
+- 2.19562936
+- -0.15484688
+tvec_mm:
+- 52.7729
+- -315.2112
+- 785.7691
+R:
+- - -0.01404024
+  - 0.99933121
+  - -0.033764
+- - 0.99417834
+  - 0.01034425
+  - -0.10724936
+- - -0.10682837
+  - -0.03507325
+  - -0.99365868
+homography_undistorted_px_to_table_mm:
+- - 0.0021825522
+  - 0.5863046194
+  - 19.7490926015
+- - 0.5573432178
+  - 0.0040185294
+  - -581.8842591569
+- - 2.51741e-05
+  - 7.98898e-05
+  - 1.0
+mm_per_px_at_x150: 0.547
+markers: {}
+meta:
+  method: ChArUco board (height/tilt) + arm tip at 3 points (origin/yaw)
+  board_rms_px: 0.377
+  board_corners: 70
+  board_thickness_mm: 0.0
+  base_corners_px:
+  - - 972.0
+    - 255.5
+  - - 1160.1
+    - 251.8
+  base_edge_mm: 100.0
+  tip_fit_shift_mm_deg:
+  - -113.6
+  - -8.7
+  - -1.38

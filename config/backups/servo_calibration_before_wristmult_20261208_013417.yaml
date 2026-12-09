@@ -1,0 +1,29 @@
+# Servo calibration. This file drives the REAL arm and also the simulation's JOINT
+# LIMITS: after you change it, the next time you run any script the simulation already
+# uses the new ranges (nothing needs to be regenerated).
+#
+#   servo_degrees = center + direction * degrees(q_sim)
+#   q_sim = 0  →  arm pointing straight up (the model's zero pose)
+#
+# How to calibrate each servo:
+#   1. center:    degrees to command so its link sits as in the zero pose
+#                 (straight up / base facing forward).
+#   2. direction: 1 or -1. Move the slider in the viewer (scripts/view_model.py) and
+#                 compare: if the real one turns the other way, set it to -1.
+#   3. min / max: real degrees the servo can reach WITHOUT hitting anything.
+#                 The simulation uses that same range: q_sim ∈ [(min-center)/dir, (max-center)/dir].
+#                 Example: center 90, min 90, max 180 → the joint only goes from 0° to +90°.
+#
+# MG996R: 0-180° travel, kept 5° away from each internal stop (min 5 / max 175). Same
+# limits as MIN_DEG / MAX_DEG in hardware/esp32_servo_bridge. If a link hits the frame
+# before that, narrow min/max further to what you measure.
+joints:
+  # direction measured with hardware/servo_calibration on the PCA9685 (+ = more servo degrees),
+  # 2026-11-29. Views: from behind the arm looking at the objects; pitch joints from its right side.
+  base_yaw:    {channel: 0, center: 85.0, direction: 1.15,  min: 5, max: 175}  # -72°..+98°  + = left (sim +q = left too). Center measured with the camera 2026-12-03 (record_motion look3): at servo 90 the arm pointed 13° left (horn ~1 tooth off)  [center 77 → 77: protractor 2026-12-07]  [center 77 → 85: base_fix.py by eye 2026-12-08]  [base_gain.py 2026-12-08: ±45° by protractor]
+  shoulder:    {channel: 1, center: 90, direction: 1,  min: 5, max: 175}  # -85°..+85°  + = down/forward (sim +q = forward)  [center 90 → 90: protractor 2026-12-07]
+  elbow:       {channel: 2, center: 85, direction: -1, min: 5, max: 175}  # -85°..+85°  + = up    (sim +q = forward/down)  [center 90 → 85: protractor 2026-12-07]
+  wrist_pitch: {channel: 3, center: 80.5, direction: 1,  min: 5, max: 175}  # 2026-12-04: 61 → 71.5, camera: the claw reached ~30 mm too far (fit to 2 photos, 2.5 mm).  Before: -56°..+114° + = down  (sim +q = forward/down). Horn moved 2 teeth (2026-11-30): at 90 the claw is ~29° down; straight at 61 (verified on the real arm)  [center 71.5 → 80.5: protractor 2026-12-07]
+  wrist_roll:  {channel: 4, center: 90, direction: 1,  min: 5, max: 175}  # direction flipped −1 → +1 on 2026-12-04: the camera saw the real claw turn OPPOSITE to the model (pick_object roll loop)  [center 90 → 90: protractor 2026-12-07]
+gripper:       {channel: 5, closed: 115, open: 70, grip_fraction: 0.9}   # + closes. 70 = fully open, 115 = fully closed (both mechanical limits, user 2026-12-04, fingertip sensor fitted). Firmware clamps ch 5 to 70-115
+baudrate: 115200

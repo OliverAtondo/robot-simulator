@@ -1,0 +1,8 @@
+# DART-MX8M-PLUS runtime (no MuJoCo). Debian/Yocto: also `v4l-utils` (v4l2-ctl) for the camera settings.
+numpy
+opencv-python-headless   # or the BSP's python3-opencv
+pyserial
+pyyaml
+# YOLO on the NPU: tflite_runtime with the VX delegate (/usr/lib/libvx_delegate.so, NXP eIQ BSP)
+# tflite-runtime
+# Laptop only (training): ultralytics
