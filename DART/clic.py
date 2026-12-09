@@ -6,6 +6,7 @@ select it, click it again (or ENTER) to confirm: on the table → into the baske
     python3 clic.py --dry                    # plans and checks, nothing moves
     python3 clic.py --image foto.jpg         # offline test on a photo (always dry)
     options: --robot /dev/ttyUSB0  --camera /dev/video0  --speed 8  --basket X Y ANGLE  --window
+             --sacar   also basket → table (off by default: that carry path is not collision-checked yet)
 
 Keys:  click / ENTER confirm   ESC cancel   R re-scan now   D rest pose   Q quit
        While the arm moves: SPACE or ESC = STOP (stops sending; the arm stays where it is).
@@ -32,6 +33,7 @@ from dart.workspace import Workspace  # noqa: E402
 
 WIN = "DART"
 VIEW_W = 1280                                     # drawn at this width, the window scales it
+REACH_MM = 360                                    # measured: no IK solution past ~360 mm from the base
 
 
 class App:
@@ -115,6 +117,9 @@ class App:
         img = self.still                           # offline: plan on the same photo; live: the task takes a fresh one
         near = d["centre"].copy()
         if d.get("in_basket"):
+            if not self.args.sacar:
+                self.say("sacar está desactivado (su camino a la mesa aún no se revisa contra choques): usa --sacar", ok=False)
+                return
             self.run(f"sacar {d['cls']}", lambda: self.task.take_out(d["cls"], img, near=near))
         else:
             self.run(f"meter {d['cls']}", lambda: self.task.put_in_basket(d["cls"], img, near=near))
@@ -128,6 +133,9 @@ class App:
             return
         if self.selected is not None and np.linalg.norm(d["centre"] - self.selected["centre"]) < 15:
             self.confirm()                          # second click on the same object
+        elif np.hypot(*d["centre"]) > REACH_MM:
+            self.selected = None
+            self.say(f"{d['cls']} está a {np.hypot(*d['centre']):.0f} mm de la base: fuera de alcance (máx ~{REACH_MM} mm)", ok=False)
         else:
             self.selected = d
             where = "en la canasta → SACAR" if d.get("in_basket") else "en la mesa → METER a la canasta"
@@ -218,6 +226,7 @@ def main():
     ap.add_argument("--basket", type=float, nargs=3, metavar=("X", "Y", "ANGLE"))
     ap.add_argument("--every", type=float, default=2.0, help="seconds between detections in the live view")
     ap.add_argument("--window", action="store_true", help="a window instead of full screen")
+    ap.add_argument("--sacar", action="store_true", help="also allow basket → table (its carry path is not yet collision-checked)")
     args = ap.parse_args()
     if args.image:
         args.dry = True

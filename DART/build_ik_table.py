@@ -16,7 +16,7 @@ from dart.ik import IK, TABLE  # noqa: E402
 from dart.kinematics import Arm  # noqa: E402
 
 ik = IK(Arm(), use_table=False)
-r = np.arange(120.0, 341.0, 10.0)
+r = np.arange(100.0, 371.0, 10.0)            # reach ends ~360 mm; ik.py fails fast beyond the table
 z = np.arange(0.0, 181.0, 10.0)
 K = 31
 sols = np.full((len(r), len(z), K, 4), np.nan)

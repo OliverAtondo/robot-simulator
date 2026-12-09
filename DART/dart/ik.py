@@ -98,6 +98,8 @@ class IK:
     def planar_family(self, r, z, max_tilt_deg=45.0, step_deg=2.0):
         """All (q_shoulder, q_elbow, q_wrist, tilt_deg) reaching distance r, height z (mm)."""
         if self.table is not None:
+            if r > self.table[0][-1] + 5:              # the table goes past the arm's reach (~360 mm): nothing there
+                return []
             fam = self._table_family(r, z, max_tilt_deg)
             if fam is not None:
                 return fam
