@@ -19,7 +19,7 @@ from .detector import Detector, load_objects
 from .grasp import Basket, GraspError, GraspPlanner, plan_release_in_basket, plan_release_on_table, rect_poly
 from .ik import IK, IKError
 from .kinematics import Arm
-from .motion import Motion
+from .motion import Motion, MotionStopped
 
 REST_Q = np.radians([0, 15, -30, 25, 0])      # folded up, out of the camera's way
 SNAP = Path(__file__).resolve().parent.parent / "snapshots"
@@ -76,7 +76,7 @@ class Task:
         self.basket = self.manual_basket
 
     # ------------------------------------------------------------------ vision
-    def scene(self, img=None):
+    def scene(self, img=None, save=True):
         q, _ = self.current()
         if img is None:
             img = self.camera.snapshot()
@@ -86,10 +86,13 @@ class Task:
         if baskets:
             b = max(baskets, key=lambda d: d["conf"])
             self.basket = Basket(self.cfg["basket"], b["centre"], (-b["close_dir"][1], b["close_dir"][0]))
-        elif self.manual_basket is not None:
+        else:                                     # not seen in THIS photo: never reuse an old pose (it gets moved)
             self.basket = self.manual_basket
         for o in objs:
             o["in_basket"] = self.basket is not None and self.basket.contains(o["centre"])
+        self.last_dets = dets
+        if not save:
+            return objs
         vis = img.copy()
         for d in dets:
             cv2.polylines(vis, [d["poly_px"].astype(np.int32)], True, (0, 255, 0) if d["cls"] != "canasta" else (255, 0, 0), 3)
@@ -98,11 +101,16 @@ class Task:
         cv2.imwrite(str(SNAP / time.strftime("scene_%Y%m%d_%H%M%S.jpg")), vis)
         return objs
 
-    def _pick(self, key, objs, inside):
+    def _pick(self, key, objs, inside, near=None):
         cands = [o for o in objs if o["cls"] in (key, "objeto") and bool(o.get("in_basket")) == inside]
         if not cands:
             raise TaskError(f"I do not see '{key}' {'in the basket' if inside else 'on the table'}")
-        obj = max(cands, key=lambda o: o["conf"])
+        if near is not None:                      # the one that was clicked (seen again in a fresh photo)
+            obj = min(cands, key=lambda o: np.linalg.norm(o["centre"] - np.asarray(near, float)))
+            if np.linalg.norm(obj["centre"] - np.asarray(near, float)) > 40:
+                raise TaskError(f"'{key}' moved: it is no longer where it was clicked")
+        else:
+            obj = max(cands, key=lambda o: o["conf"])
         others = [o for o in objs if o is not obj]
         neigh = [(rect_poly(o["centre"], (-o["close_dir"][1], o["close_dir"][0]), o["long"], o["short"]), self._height(o))
                  for o in others]
@@ -114,12 +122,12 @@ class Task:
             return float(self.planner.infer_pose(o["cls"], o)[1]["height"])
         return 130.0
 
-    def free_spot(self, others, keep=75.0):
+    def free_spot(self, others, keep=75.0, obj_long=60.0):
         pts = [o["centre"] for o in others] + ([self.basket.c] if self.basket is not None else [])
         for R in (215, 235, 195, 255):
             for th in np.radians([0, -20, 20, -40, 40, -55, 55]):
                 p = np.array([R * np.cos(th), R * np.sin(th)])
-                if self.basket is not None and np.linalg.norm(p - self.basket.c) < 110:
+                if self.basket is not None and np.linalg.norm(p - self.basket.c) < 90 + obj_long / 2 + 20:
                     continue
                 if all(np.linalg.norm(p - o) > keep for o in pts):
                     return p
@@ -143,6 +151,8 @@ class Task:
         if self.dry:
             print("  DRY RUN: nothing moved")
             return
+        if self.motion.stop.is_set():
+            raise MotionStopped("stopped before moving")
         self.bridge.command("U")
         self.bridge.command(f"S {2 * self.motion.max_speed * 1.4:.0f}")
         self.motion.run(segs)
@@ -154,12 +164,12 @@ class Task:
               f" fingers clear by LEFT(pad) {grasp['clear_left']:.0f} / RIGHT {grasp['clear_right']:.0f} mm;"
               f" close to servo {grasp['grip']:.1f}")
 
-    def put_in_basket(self, name, img=None):
+    def put_in_basket(self, name, img=None, near=None):
         key = resolve(name, self.cfg)
         objs = self.scene(img)
         if self.basket is None:
             raise TaskError("I do not see the basket")
-        obj, others, neigh = self._pick(key, objs, inside=False)
+        obj, others, neigh = self._pick(key, objs, inside=False, near=near)
         gr = self.planner.plan(key, obj, neigh, self.basket, inside_basket=False)
         self._report(key, obj, gr)
         rel = plan_release_in_basket(self.planner, gr, self.basket, self.cfg["objects"][key]["poses"][gr["pose"]]["long"])
@@ -172,15 +182,15 @@ class Task:
         self._execute(steps, f"meter {key}")
         return self.after()
 
-    def take_out(self, name, img=None):
+    def take_out(self, name, img=None, near=None):
         key = resolve(name, self.cfg)
         objs = self.scene(img)
         if self.basket is None:
             raise TaskError("I do not see the basket")
-        obj, others, neigh = self._pick(key, objs, inside=True)
+        obj, others, neigh = self._pick(key, objs, inside=True, near=near)
         gr = self.planner.plan(key, obj, neigh, self.basket, inside_basket=True)
         self._report(key, obj, gr)
-        spot = self.free_spot(others)
+        spot = self.free_spot(others, obj_long=self.cfg["objects"][key]["poses"][gr["pose"]]["long"])
         rel = plan_release_on_table(self.planner, gr, spot, obj["close_dir"])
         t = self.arm.tcp(gr["q"])
         q_above = self.ik.solve(t[0], t[1], self.basket.H + 15 + gr["hang"], closing_dir=self.arm.left_dir(gr["q"]), clearance=5)

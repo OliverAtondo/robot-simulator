@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 
 import numpy as np
@@ -10,6 +11,10 @@ import numpy as np
 from .ik import IK
 
 TICK = 0.02
+
+
+class MotionStopped(RuntimeError):
+    pass
 
 
 def min_jerk(n):
@@ -21,6 +26,7 @@ class Motion:
     def __init__(self, ik: IK, bridge=None, max_speed_dps=8.0):
         self.ik, self.arm, self.bridge = ik, ik.arm, bridge
         self.max_speed = max_speed_dps
+        self.stop = threading.Event()        # set it (e.g. a key in clic.py) to stop streaming: the arm stays where it is
 
     def plan(self, q0, g0, steps):
         """steps: [(name, q (rad), gripper servo deg, pause s, clearance mm)] → [(name, [(q, g)])]."""
@@ -47,10 +53,14 @@ class Motion:
         return True, f"max load {worst:.1f} kg·cm"
 
     def run(self, segs, after_step=None):
+        if self.stop.is_set():
+            raise MotionStopped("stopped before start")
         t_next = time.perf_counter()
         for name, pts, _ in segs:
             print(f"→ {name}")
             for q, g in pts:
+                if self.stop.is_set():
+                    raise MotionStopped(f"stopped during '{name}'")
                 if self.bridge is not None:
                     self.bridge.send(self.arm.channels(q, g))
                 t_next += TICK

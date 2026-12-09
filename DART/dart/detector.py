@@ -50,38 +50,70 @@ class Detector:
         self.cfg = load_objects()
         self.classes = self.cfg["classes"]
         self.backend, self.model = None, None
-        if (MODELS / "objects_int8.tflite").exists():
-            self._init_tflite(MODELS / "objects_int8.tflite")
-        elif (MODELS / "objects.onnx").exists():
-            self.backend = "onnx"
-            self.model = cv2.dnn.readNetFromONNX(str(MODELS / "objects.onnx"))
-            self.imgsz = 640
-        elif (MODELS / "objects.pt").exists():
-            from ultralytics import YOLO
+        # first one that loads AND runs one test image wins: tflite (NPU, then CPU) → onnx → .pt → classic
+        tries = [("tflite", MODELS / "objects_int8.tflite", True), ("tflite", MODELS / "objects_int8.tflite", False),
+                 ("onnx", MODELS / "objects.onnx", None), ("pt", MODELS / "objects.pt", None)]
+        for kind, path, npu in tries:
+            if not path.exists():
+                continue
+            try:
+                if kind == "tflite":
+                    self._init_tflite(path, npu)
+                elif kind == "onnx":
+                    self._init_onnx(path)
+                else:
+                    from ultralytics import YOLO
 
-            self.backend, self.model = "ultralytics", YOLO(str(MODELS / "objects.pt"))
-        else:
+                    self.backend, self.model = "ultralytics", YOLO(str(path))
+                self._raw(np.zeros((1080, 1920, 3), np.uint8))      # one inference: catches unsupported ops / layouts
+                break
+            except Exception as e:
+                print(f"detector: {path.name}{' (NPU)' if npu else ''} does not work here: {type(e).__name__}: {e}")
+                self.backend, self.model = None, None
+        if self.backend is None:
             self.backend = "classic"
+            print("detector: NO YOLO MODEL WORKS: using the contrast detector (no object names)")
 
     # ------------------------------------------------------------------ backends
-    def _init_tflite(self, path):
-        try:
+    def _init_onnx(self, path):
+        self.imgsz = 640
+        try:                                          # onnxruntime: any opset (pip install onnxruntime)
+            import onnxruntime as ort
+
+            self.model = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+            self.backend = "onnxruntime"
+        except ImportError:                           # OpenCV >= ~4.8 loads this opset-18 model
+            self.model = cv2.dnn.readNetFromONNX(str(path))
+            self.backend = "onnx"
+
+    def _init_tflite(self, path, npu=True):
+        try:                                          # NXP BSP / older pip
             import tflite_runtime.interpreter as tfl
         except ImportError:
-            import tensorflow.lite as tfl
+            try:                                      # the new name of tflite_runtime (pip install ai-edge-litert)
+                import ai_edge_litert.interpreter as tfl
+            except ImportError:                       # full TensorFlow
+                import tensorflow as tf
+
+                tfl = tf.lite
+                tfl.load_delegate = tf.lite.experimental.load_delegate
         delegates = []
         for lib in ("/usr/lib/libvx_delegate.so", "/usr/lib/libethosu_delegate.so"):
-            if Path(lib).exists():
+            if npu and Path(lib).exists():
                 try:
                     delegates = [tfl.load_delegate(lib)]
                     break
                 except Exception:
                     pass
         self.model = tfl.Interpreter(model_path=str(path), experimental_delegates=delegates)
+        if npu and not delegates:
+            raise RuntimeError("no NPU delegate")
         self.model.allocate_tensors()
         self.inp = self.model.get_input_details()[0]
         self.out = self.model.get_output_details()[0]
-        self.imgsz = int(self.inp["shape"][1])
+        shp = self.inp["shape"]
+        self.nchw = int(shp[1]) == 3                   # ultralytics >= 8.4 (litert-torch) exports (1, 3, H, W)
+        self.imgsz = int(shp[2] if self.nchw else shp[1])
         self.backend = "tflite" + (" (NPU)" if delegates else " (CPU)")
 
     def _letterbox(self, img):
@@ -132,6 +164,9 @@ class Detector:
             return res
         lb, s, left, top = self._letterbox(img)
         x = cv2.cvtColor(lb, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        if self.backend == "onnxruntime":
+            y = self.model.run(None, {self.model.get_inputs()[0].name: x.transpose(2, 0, 1)[None]})[0]
+            return self._decode_obb(y[0], s, left, top)
         if self.backend == "onnx":
             self.model.setInput(x.transpose(2, 0, 1)[None])
             return self._decode_obb(self.model.forward()[0], s, left, top)
@@ -140,6 +175,8 @@ class Detector:
             sc, zp = self.inp["quantization"]
             x = np.clip(np.round(x / sc + zp), np.iinfo(self.inp["dtype"]).min, np.iinfo(self.inp["dtype"]).max)
             x = x.astype(self.inp["dtype"])
+        if self.nchw:
+            x = x.transpose(2, 0, 1)
         self.model.set_tensor(self.inp["index"], x[None])
         self.model.invoke()
         y = self.model.get_tensor(self.out["index"])[0]
@@ -157,7 +194,7 @@ class Detector:
             name = self.classes[c]
             if sc < self.min_conf.get(name, self.conf):
                 continue
-            if exclude is not None:
+            if exclude is not None and name != "canasta":   # the basket is big: its centre may lie under the arm
                 u, v = map(int, rect[0])
                 if 0 <= v < exclude.shape[0] and 0 <= u < exclude.shape[1] and exclude[v, u]:
                     continue                      # on the arm itself

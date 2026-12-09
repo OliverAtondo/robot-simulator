@@ -1,4 +1,4 @@
-path: /Users/oliverdaniel/Desktop/robot-simulator/DART/training/synth
+path: /home/daniel/Escritorio/robot-simulator/DART/training/synth
 train: images/train
 val: images/val
 names:

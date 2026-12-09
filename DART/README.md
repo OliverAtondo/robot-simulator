@@ -12,6 +12,29 @@ python3 brazo.py descanso
 
 Nombres de los objetos: `cinta_metrica` (o "cinta", "cinta para medir"), `encendedor`, `plumon` (o "marcador") y `cinta_adhesiva` (o "cinta negra").
 
+## Con clic (la demo)
+
+```
+python3 clic.py --dry          # SIEMPRE primero: planea y revisa, no mueve nada
+python3 clic.py --speed 4      # de verdad, lento, con la mano en el interruptor de los servos
+```
+Pantalla completa con la cámara y las cajas de YOLO. **Clic** en un objeto = elegirlo; **clic otra vez o ENTER** = hacerlo
+(en la mesa → a la canasta; en la canasta → afuera). ESC cancela, R re-escanea, D descanso, Q sale.
+**Mientras se mueve: ESPACIO o ESC = PARO** (deja de mandar puntos; es un paro por software, el interruptor físico manda).
+La canasta se busca en cada foto: si YOLO no la ve, no hace nada (nunca usa una posición vieja).
+
+Se corre en el monitor de la DART (no por SSH sin pantalla). Por SSH: `DISPLAY=:0 python3 clic.py --dry` (X11) o
+`WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) python3 clic.py --dry` (Weston).
+
+Instalar en la DART (Debian): usar los paquetes del sistema, **no** `opencv-python-headless` (sin ventanas):
+```
+sudo apt install python3-numpy python3-opencv python3-serial python3-yaml v4l-utils
+python3 -c "import cv2; print(cv2.__version__)"; python3 -c "import cv2; print(cv2.getBuildInformation())" | grep -iE "gtk|qt"
+python3 -c "import tflite_runtime.interpreter" ; ls /usr/lib/libvx_delegate.so      # NPU
+```
+El detector prueba en orden: `objects_int8.tflite` en el NPU → el mismo en CPU → `objects.onnx` (onnxruntime, o OpenCV ≥ 4.8)
+→ `objects.pt` → contraste sin nombres. La barra de arriba dice cuál usa; si dice `classic`, ningún modelo cargó (ver la terminal).
+
 ## Qué hay en la carpeta
 
 | Carpeta / archivo | Qué es |
@@ -84,4 +107,5 @@ No hace falta fotografiarlos en el aire ni desde otros ángulos de cámara.
 
 - **Medir los 4 objetos y la canasta** y escribir las medidas en `config/objects.yaml` (los valores marcados "medir"). La cinta métrica ya está medida.
 - **Probar en la DART cuánto tarda la IK.** En la laptop, planear todo toma ~12 s.
-- **Programar el MCP**, para pedirle los objetos por mensaje.
+- **Programar el MCP**, para pedirle los objetos por mensaje (después: por ahora, clic).
+- **Objetos parados** (encendedor / plumón): desde arriba se confunden. Para la demo, acostados y separados ~5 cm.
