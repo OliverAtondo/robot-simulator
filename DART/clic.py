@@ -34,6 +34,7 @@ from dart.workspace import Workspace  # noqa: E402
 WIN = "DART"
 VIEW_W = 1280                                     # drawn at this width, the window scales it
 REACH_MM = 360                                    # measured: no IK solution past ~360 mm from the base
+BASKET_ZONE = (180, 240)                          # basket centre here (mm from the base, ±60°): every object fits in
 
 
 class App:
@@ -116,6 +117,9 @@ class App:
             return
         img = self.still                           # offline: plan on the same photo; live: the task takes a fresh one
         near = d["centre"].copy()
+        b = self.task.basket
+        if b is not None and not BASKET_ZONE[0] - 10 <= np.hypot(*b.c) <= BASKET_ZONE[1] + 10:
+            self.say(f"aviso: la canasta está a {np.hypot(*b.c):.0f} mm; ponla en la zona morada ({BASKET_ZONE[0]}-{BASKET_ZONE[1]} mm)", ok=False)
         if d.get("in_basket"):
             if not self.args.sacar:
                 self.say("sacar está desactivado (su camino a la mesa aún no se revisa contra choques): usa --sacar", ok=False)
@@ -142,8 +146,18 @@ class App:
             self.say(f"{d['cls']} {where}.  Clic otra vez o ENTER para confirmar, ESC cancela")
 
     # ------------------------------------------------------------------ drawing
+    def zone(self):
+        """Pixel polygon of the basket zone on the table (cached)."""
+        if not hasattr(self, "_zone"):
+            th = np.radians(np.linspace(-60, 60, 40))
+            r0, r1 = BASKET_ZONE
+            ring = np.r_[np.c_[r1 * np.cos(th), r1 * np.sin(th)], np.c_[r0 * np.cos(th), r0 * np.sin(th)][::-1]]
+            self._zone = self.task.ws.robot_to_pixel(np.c_[ring, np.zeros(len(ring))]).astype(np.int32)
+        return self._zone
+
     def draw(self):
         img = self.frame.copy()
+        cv2.polylines(img, [self.zone()], True, (255, 0, 255), 2, cv2.LINE_AA)       # where the basket should stand
         basket_seen = any(d["cls"] == "canasta" for d in self.dets)
         for d in self.dets:
             P = d["poly_px"].astype(np.int32)

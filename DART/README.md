@@ -23,6 +23,13 @@ Pantalla completa con la cámara y las cajas de YOLO. **Clic** en un objeto = el
 **Mientras se mueve: ESPACIO o ESC = PARO** (deja de mandar puntos; es un paro por software, el interruptor físico manda).
 La canasta se busca en cada foto: si YOLO no la ve, no hace nada (nunca usa una posición vieja).
 
+**Dónde poner las cosas** (medido con el planificador):
+- **Canasta:** su centro a **180–240 mm de la base**, ±60° (la franja morada en pantalla), mejor con el lado largo
+  apuntando hacia la base. Más cerca o más lejos, el brazo no puede bajar dentro de ella.
+- **Objetos:** a menos de ~360 mm de la base (más lejos: "fuera de alcance"), **acostados y separados ~5 cm**.
+  La cinta métrica acostada no cabe en la pinza (45 mm): ponla de canto.
+- Planear tarda 3–25 s en la PC; en la DART, varias veces más (límite: 90 s por plan).
+
 Se corre en el monitor de la DART (no por SSH sin pantalla). Por SSH: `DISPLAY=:0 python3 clic.py --dry` (X11) o
 `WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR=/run/user/$(id -u) python3 clic.py --dry` (Weston).
 

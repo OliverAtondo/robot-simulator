@@ -106,7 +106,7 @@ def outside(pt, poly):
     return -float(cv2.pointPolygonTest(np.asarray(poly, np.float32).reshape(-1, 1, 2), (float(pt[0]), float(pt[1])), True))
 
 
-PLAN_BUDGET_S = 30.0        # a plan that takes longer is abandoned (the arm never hangs waiting)
+PLAN_BUDGET_S = 90.0        # a plan that takes longer is abandoned (the arm never hangs waiting); PC 3-25 s, DART ~3-5x slower
 
 
 def _split(neighbours):

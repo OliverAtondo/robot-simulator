@@ -176,7 +176,7 @@ class Task:
         print(f"  release inside the basket, object {rel['fall_mm']:.0f} mm above its floor")
         o = self.cfg["gripper"]["servo_open"]
         steps = [("open + over", gr["q_up"], o, 0.4, 5), ("down", gr["q"], o, 0.4, 2), ("close", gr["q"], gr["grip"], 0.8, 2),
-                 ("lift", gr["q_up"], gr["grip"], 0.3, 5), ("over basket", rel["q_over"], gr["grip"], 0.3, 5),
+                 ("lift", gr["q_up"], gr["grip"], 0.3, 2), ("over basket", rel["q_over"], gr["grip"], 0.3, 5),
                  ("into basket", rel["q_drop"], gr["grip"], 0.3, 2), ("release", rel["q_drop"], o, 0.6, 2),
                  ("out", rel["q_over"], o, 0.2, 2), ("rest", REST_Q, 90.0, 0.3, 5)]
         self._execute(steps, f"meter {key}")
